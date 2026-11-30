@@ -1,0 +1,218 @@
+"""Міст до Telegram (Telethon): синхронний інтерфейс для Flask, усе async крутиться в окремому потоці."""
+import asyncio
+import base64
+import threading
+import time
+
+from telethon import TelegramClient, errors, functions, types, utils
+
+import config
+from discover import discover
+
+
+class TelegramBridge:
+    def __init__(self):
+        self._loop = asyncio.new_event_loop()
+        threading.Thread(target=self._loop.run_forever, daemon=True).start()
+        self.client = TelegramClient(config.SESSION_PATH, config.API_ID, config.API_HASH, loop=self._loop)
+        self._run(self._connect())
+        self._entity = None
+        self.flood_until = 0.0  # коли закінчиться поточне очікування FloodWait (для панелі)
+
+    def _run(self, coro, timeout=None):
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout)
+
+    async def _connect(self):
+        await self.client.connect()
+
+    # ---------- вхід і вибір каналу (майстер налаштування) ----------
+
+    def is_authorized(self):
+        return self._run(self.client.is_user_authorized())
+
+    def send_code(self, phone):
+        async def go():
+            sent = await self.client.send_code_request(phone)
+            self._login = (phone, sent.phone_code_hash)
+        self._run(go())
+
+    def sign_in_code(self, code):
+        """-> "ok" або "password" (потрібен пароль двоетапної перевірки)."""
+        async def go():
+            phone, code_hash = self._login
+            try:
+                await self.client.sign_in(phone=phone, code=code, phone_code_hash=code_hash)
+            except errors.SessionPasswordNeededError:
+                return "password"
+            return "ok"
+        return self._run(go())
+
+    def sign_in_password(self, password):
+        async def go():
+            await self.client.sign_in(password=password)
+        self._run(go())
+
+    def admin_channels(self):
+        async def go():
+            out = []
+            async for d in self.client.iter_dialogs():
+                ent = d.entity
+                if not isinstance(ent, types.Channel):
+                    continue
+                if ent.creator or (ent.admin_rights and ent.admin_rights.ban_users):
+                    out.append({"id": utils.get_peer_id(ent), "title": ent.title,
+                                "count": ent.participants_count or 0, "broadcast": bool(ent.broadcast)})
+            return out
+        return self._run(go())
+
+    def logout(self):
+        self._run(self.client.log_out())
+
+    def reset_channel(self):
+        self._entity = None
+
+    def close(self):
+        async def go():
+            await self.client.disconnect()
+        try:
+            self._run(go(), timeout=10)
+        finally:
+            self._loop.call_soon_threadsafe(self._loop.stop)
+
+    async def _channel(self):
+        if self._entity is None:
+            target = config.CHANNEL
+            self._entity = await self.client.get_entity(int(target) if target.lstrip("-").isdigit() else target)
+        return self._entity
+
+    def channel_info(self):
+        async def go():
+            ent = await self._channel()
+            full = await self.client.get_participants(ent, limit=0)
+            return {"title": getattr(ent, "title", str(ent.id)), "id": ent.id, "count": full.total}
+        return self._run(go())
+
+    def _enumerate(self, roots, progress, cancelled, with_bots, recent=False):
+        """Збирає учасників за пошуковими коренями. -> (список dict, повний_чи_ні)."""
+        async def go():
+            ent = await self._channel()
+
+            async def page(filt, offset):
+                while True:
+                    try:
+                        return await self.client(functions.channels.GetParticipantsRequest(
+                            channel=ent, filter=filt, offset=offset, limit=200, hash=0))
+                    except errors.FloodWaitError as e:
+                        await asyncio.sleep(e.seconds + 1)
+
+            def photo_fields(u):
+                ph = getattr(u, "photo", None)
+                if not isinstance(ph, types.UserProfilePhoto):
+                    return False, ""
+                thumb = ""
+                if ph.stripped_thumb:
+                    try:
+                        thumb = "data:image/jpeg;base64," + base64.b64encode(
+                            utils.stripped_photo_to_jpg(ph.stripped_thumb)).decode()
+                    except Exception:
+                        pass
+                return True, thumb
+
+            def rows(res, admin_ids):
+                users = {u.id: u for u in res.users}
+                out = []
+                for p in res.participants:
+                    u = users.get(getattr(p, "user_id", None))
+                    if u is None:
+                        continue
+                    has_photo, thumb = photo_fields(u)
+                    out.append({
+                        "id": u.id, "access_hash": u.access_hash, "username": u.username or "",
+                        "first": u.first_name or "", "last": u.last_name or "",
+                        "deleted": bool(u.deleted), "bot": bool(u.bot),
+                        "premium": bool(getattr(u, "premium", False)),
+                        "status": type(u.status).__name__ if u.status else "",
+                        "admin": u.id in admin_ids, "has_photo": has_photo, "thumb": thumb,
+                    })
+                return out
+
+            admins = await page(types.ChannelParticipantsAdmins(), 0)
+            admin_ids = {u.id for u in admins.users}
+
+            async def request(q, offset):
+                return rows(await page(types.ChannelParticipantsSearch(q), offset), admin_ids)
+
+            if recent:  # найновіші вступники: Telegram віддає лише першу сторінку (до 200)
+                got = rows(await page(types.ChannelParticipantsRecent(), 0), admin_ids)
+                progress(len(got))
+                return got, False
+            by_id, complete = {}, True
+            for root in roots:
+                if cancelled():
+                    complete = False
+                    break
+                base = len(by_id)
+                members, ok = await discover(request, lambda n: progress(base + n), cancelled, root=root)
+                complete = complete and ok
+                for m in members:
+                    by_id.setdefault(m["id"], m)
+            if with_bots:
+                for offset in range(0, 2000, 200):  # усі боти одним фільтром, навіть якщо пошук їх не знайшов
+                    got = rows(await page(types.ChannelParticipantsBots(), offset), admin_ids)
+                    for m in got:
+                        by_id.setdefault(m["id"], m)
+                    if len(got) < 200:
+                        break
+            progress(len(by_id))
+            return list(by_id.values()), complete
+        return self._run(go())
+
+    def fetch_members(self, progress, cancelled=lambda: False):
+        """Усі підписники. -> (список dict, повний_чи_ні)."""
+        return self._enumerate([""], progress, cancelled, with_bots=True)
+
+    def search_members(self, queries, progress, cancelled=lambda: False):
+        """Пошук на боці Telegram за початком слова в імені/ніку, без завантаження всього списку."""
+        return self._enumerate(queries, progress, cancelled, with_bots=False)
+
+    def recent_members(self, progress, cancelled=lambda: False):
+        """Найновіші підписники (до 200): ліміт Telegram, глибше за цей список він не віддає."""
+        return self._enumerate([], progress, cancelled, with_bots=False, recent=True)
+
+    def avatar(self, uid, access_hash):
+        """Малий аватар (JPEG-байти) або None."""
+        async def go():
+            return await self.client.download_profile_photo(
+                types.InputPeerUser(uid, access_hash), file=bytes, download_big=False) or None
+        return self._run(go())
+
+    def ban(self, uid, access_hash, kick=False):
+        """Бан назавжди; kick=True — бан і одразу розбан (користувач зможе повернутися).
+        Повертає, скільки секунд довелося чекати через FloodWait (0 — не чекали)."""
+        async def go():
+            ent = await self._channel()
+            user = types.InputPeerUser(uid, access_hash)
+            waited = 0
+            for attempt in (1, 2, 3):
+                try:
+                    await self.client.edit_permissions(ent, user, view_messages=False)
+                    if kick:
+                        await self.client.edit_permissions(ent, user, view_messages=True)
+                    return waited
+                except errors.FloodWaitError as e:
+                    if attempt == 3:
+                        raise
+                    wait = e.seconds + 1
+                    self.flood_until = time.time() + wait
+                    print(f"[FloodWait] Telegram просить зачекати {wait} с "
+                          f"(до {time.strftime('%H:%M:%S', time.localtime(self.flood_until))}). Чекаю.", flush=True)
+                    await asyncio.sleep(wait)
+                    self.flood_until = 0.0
+                    waited += wait
+        return self._run(go())
+
+    def unban(self, uid, access_hash):
+        async def go():
+            ent = await self._channel()
+            await self.client.edit_permissions(ent, types.InputPeerUser(uid, access_hash), view_messages=True)
+        return self._run(go())

@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лярворіз</title>
+<style>
+  :root { --bg:#111; --card:#1b1b1b; --line:#2c2c2c; --fg:#eee; --mut:#999; --red:#e5484d; --acc:#3b82f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px system-ui,sans-serif; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  header b { font-size:16px; } header span { color:var(--mut); }
+  main { display:grid; grid-template-columns:340px 1fr; gap:14px; padding:14px; max-width:1300px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  section { background:var(--card); border-radius:10px; padding:14px; }
+  h2 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  label { display:block; color:var(--mut); font-size:12px; margin:10px 0 4px; }
+  textarea, input[type=text], select { width:100%; background:#101010; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
+  textarea { min-height:70px; resize:vertical; font-family:ui-monospace,monospace; }
+  .chk { display:flex; align-items:center; gap:6px; margin:6px 0; color:var(--fg); font-size:13px; }
+  button { background:#2a2a2a; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; font:inherit; }
+  button.red { background:var(--red); border:0; color:#fff; font-weight:600; width:100%; padding:11px; margin-top:12px; }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .stat { font-size:13px; color:var(--mut); margin-top:8px; } .stat b { color:var(--fg); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-size:13px; }
+  th { color:var(--mut); font-weight:500; position:sticky; top:0; background:var(--card); }
+  td.mono { font-family:ui-monospace,monospace; color:var(--mut); }
+  .av { width:32px; height:32px; border-radius:50%; object-fit:cover; display:inline-flex; align-items:center;
+        justify-content:center; background:#333; color:#bbb; font-size:13px; cursor:pointer; vertical-align:middle; }
+  .av.none { cursor:default; }
+  #modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.8); align-items:center; justify-content:center; z-index:10; }
+  #modal img { max-width:80vw; max-height:80vh; border-radius:12px; }
+  .grp { padding:5px 7px; border-radius:6px; cursor:pointer; font-size:12px; line-height:1.35; border:1px solid transparent; }
+  .grp:hover { background:#262626; border-color:var(--line); }
+  .grp code { color:#9ecbff; word-break:break-all; } .grp small { color:var(--mut); display:block; }
+  .hint { font-size:12px; color:var(--mut); margin-top:6px; line-height:1.35; }
+  .tag { font-size:11px; padding:1px 6px; border-radius:6px; background:#333; margin-right:4px; }
+  .tag.d { background:#4a1d1d; } .tag.b { background:#3a2f12; } .tag.a { background:#12364a; }
+  .scroll { max-height:62vh; overflow:auto; }
+  .bar { height:8px; background:#2a2a2a; border-radius:6px; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; background:var(--acc); width:0; }
+  .err { color:#ff8a8a; font-size:12px; } .log { font-size:12px; color:var(--mut); max-height:140px; overflow:auto; margin-top:8px; }
+  header { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
+  .title b { font-size:16px; } .ver { color:var(--mut); font-size:11px; }
+  .chinfo small { display:block; color:var(--mut); font-size:12px; } a { color:#9ecbff; }
+  nav { margin-left:auto; display:flex; gap:6px; } .tab.on { background:var(--acc); border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  section h2 { margin-top:18px; } section h2:first-child { margin-top:0; }
+  section > .row { margin-top:6px; }
+  label.chk { cursor:pointer; } label.chk.big { font-size:15px; margin-bottom:12px; }
+  details { margin-top:16px; border-top:1px solid var(--line); padding-top:10px; }
+  summary { cursor:pointer; color:var(--mut); } #nfilters { color:#9ecbff; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  .toolbar .stat { margin:0 6px 0 0; } .toolbar select { width:auto; } .grow { flex:1; }
+  .toolbar button.red { width:auto; margin:0; padding:9px 18px; }
+  #update { padding:8px 16px; background:#16263f; display:flex; gap:12px; align-items:center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title"><b>Лярворіз</b> <span class="ver">v{{ version }}</span></div>
+  <div class="chinfo"><span id="chan">…</span> · <a href="/setup">змінити</a><small id="meta"></small></div>
+  <nav><button class="tab on" data-tab="clean">Чистка</button><button class="tab" data-tab="auto">Автобан</button></nav>
+</header>
+<div id="update" style="display:none">
+  <span id="updtext"></span> <button id="updbtn" class="primary">Оновити</button>
+</div>
+<main id="tab-clean">
+  <section>
+    <h2>1. Список</h2>
+    <div class="row"><button id="reload" class="primary">Завантажити всіх</button><button id="recent">Останні 200</button>
+      <button id="cancelload" style="display:none">Зупинити</button></div>
+
+    <h2>2. Кого шукати</h2>
+    <textarea id="inc" placeholder="частина ніка або імені, по одній у рядку"></textarea>
+    <div class="row"><button id="search" title="Пошук на боці Telegram, без завантаження всіх. Знаходить за початком слова: shop знайде shop_bot, але не myshop.">Шукати в Telegram</button>
+      <button id="stopsearch" style="display:none">Зупинити</button></div>
+    <label class="chk" id="onlySearchWrap" style="display:none"><input type="checkbox" id="onlySearch" checked>Лише результати пошуку (<span id="nsearch">0</span>)</label>
+
+    <h2>Підказати шаблон</h2>
+    <div class="row"><button id="groups">Схожі ніки</button><button id="avgroups">Однакові аватарки</button></div>
+    <div id="thumbchip"></div>
+    <div id="grouplist"></div>
+
+    <details id="more">
+      <summary>Додаткові фільтри <span id="nfilters"></span></summary>
+      <label>Виключити, якщо містить</label>
+      <textarea id="exc" style="min-height:44px"></textarea>
+      <label>Де шукати</label>
+      <select id="scope"><option value="both" selected>Нік і ім'я</option><option value="username">Лише @нік</option><option value="name">Лише ім'я</option></select>
+      <div class="checks">
+        <label class="chk"><input type="checkbox" id="rx">Шаблони як регулярні вирази</label>
+        <label class="chk"><input type="checkbox" id="dupAv">Аватарка повторюється (3+)</label>
+        <label class="chk"><input type="checkbox" id="noPhoto">Без аватарки</label>
+        <label class="chk"><input type="checkbox" id="noUser">Без @ніка</label>
+        <label class="chk"><input type="checkbox" id="onlyDeleted">Видалені акаунти</label>
+        <label class="chk"><input type="checkbox" id="onlyBots">Боти</label>
+        <label class="chk"><input type="checkbox" id="longAgo">Давно не заходили</label>
+      </div>
+    </details>
+  </section>
+  <section>
+    <div class="toolbar">
+      <div class="stat">Знайдено <b id="found">0</b> · обрано <b id="sel">0</b></div>
+      <button id="selAll">Обрати всіх</button><button id="selNone">Зняти</button>
+      <span class="grow"></span>
+      <select id="mode"><option value="ban">Бан назавжди</option><option value="kick">Кік (зможуть повернутися)</option></select>
+      <button class="red" id="go" disabled>Забанити</button>
+    </div>
+    <div id="progress" style="display:none">
+      <div class="bar"><i id="barfill"></i></div>
+      <div class="row"><div class="stat" id="jobtxt"></div><button id="stop" style="display:none">Зупинити</button></div>
+      <div class="log" id="errs"></div>
+    </div>
+    <div class="hint" id="shown"></div>
+    <div class="scroll"><table><tbody id="rows"></tbody></table></div>
+  </section>
+</main>
+<main id="tab-auto" style="display:none">
+  <section style="grid-column:1/-1">
+    <label class="chk big"><input type="checkbox" id="abOn">Перевіряти нових підписників (поки застосунок відкритий)</label>
+    <div class="toolbar">
+      <select id="abMode"><option value="dry">Лише показувати, кого забанив би</option><option value="ban">Банити</option></select>
+      <button id="abSave" class="primary">Зберегти</button>
+    </div>
+    <div class="stat" id="abStatus"></div>
+    <details>
+      <summary>Правила й обмеження</summary>
+      <label>Регулярки по ніку, по одній у рядку</label>
+      <textarea id="abRules" style="min-height:130px"></textarea>
+      <label class="chk"><input type="checkbox" id="abFresh">Тільки свіжі акаунти (ID понад 7,5 млрд)</label>
+      <label class="chk"><input type="checkbox" id="abAva">Також за аватаркою, яку мали 3+ забанені</label>
+      <label>Ніколи не чіпати (@нік або ID)</label>
+      <textarea id="abWhite" style="min-height:44px"></textarea>
+      <label>Не більше банів на годину</label>
+      <input type="text" id="abCap">
+    </details>
+    <div class="scroll" style="max-height:50vh"><table><tbody id="abFound"></tbody></table></div>
+  </section>
+</main>
+<div id="modal"><img id="modalimg" alt=""></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const SHOW_LIMIT = 500;
+let members = [], found = [], selected = new Set(), searchIds = new Set(), thumbSel = '', dupCounts = new Map();
+
+async function j(url, opts) { return (await fetch(url, opts)).json(); }
+
+function matcher() {
+  const lines = t => $(t).value.split('\n').map(s => s.trim()).filter(Boolean);
+  const mk = list => $('rx').checked
+    ? list.map(p => { try { return new RegExp(p, 'i'); } catch (e) { return null; } }).filter(Boolean)
+    : list.map(p => { const q = p.toLowerCase(); return { test: s => s.toLowerCase().includes(q) }; });
+  const inc = mk(lines('inc')), exc = mk(lines('exc'));
+  const scope = $('scope').value;
+  // поля перевіряються окремо, щоб ^…$ у регулярці працювало по ніку, а не по склеєному рядку
+  const texts = m => scope === 'username' ? [m.username] : scope === 'name' ? [(m.first + ' ' + m.last).trim()]
+    : [m.username, (m.first + ' ' + m.last).trim()];
+  return m => {
+    if ($('onlyDeleted').checked && !m.deleted) return false;
+    if ($('onlyBots').checked && !m.bot) return false;
+    if ($('noUser').checked && m.username) return false;
+    if ($('noPhoto').checked && m.has_photo) return false;
+    if (thumbSel && m.thumb !== thumbSel) return false;
+    if ($('dupAv').checked && !(m.thumb && dupCounts.get(m.thumb) >= 3)) return false;
+    if (searchIds.size && $('onlySearch').checked && !searchIds.has(m.id)) return false;
+    if ($('longAgo').checked && m.status !== 'UserStatusLastMonth' && m.status !== 'UserStatusEmpty') return false;
+    const ts = texts(m);
+    if (inc.length && !inc.some(r => ts.some(t => r.test(t)))) return false;
+    if (exc.some(r => ts.some(t => r.test(t)))) return false;
+    return true;
+  };
+}
+
+function apply() {
+  const f = matcher();
+  found = members.filter(f);
+  $('found').textContent = found.length;
+  $('shown').textContent = found.length > SHOW_LIMIT ? `Показано ${SHOW_LIMIT} з ${found.length}; «Обрати всіх» бере всіх знайдених.` : '';
+  $('rows').innerHTML = found.slice(0, SHOW_LIMIT).map(m => `<tr title="ID ${m.id}">
+    <td><input type="checkbox" data-id="${m.id}" ${selected.has(m.id) ? 'checked' : ''} ${m.admin ? 'disabled' : ''}></td>
+    <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">📷</span>`)
+         : `<span class="av none">${esc(((m.first || m.username || '?')[0] || '?').toUpperCase())}</span>`}</td>
+    <td>${m.username ? '@' + esc(m.username) : '<span style="color:var(--mut)">—</span>'}</td>
+    <td>${esc((m.first + ' ' + m.last).trim())}</td>
+    <td>${m.deleted ? '<span class="tag d">видалений</span>' : ''}${m.bot ? '<span class="tag b">бот</span>' : ''}${m.admin ? '<span class="tag a">адмін</span>' : ''}<span style="color:var(--mut)">${esc(m.status.replace('UserStatus', ''))}</span></td></tr>`).join('');
+  if (!found.length) {
+    $('rows').innerHTML = `<tr><td colspan="5" style="color:var(--mut);padding:18px">${members.length
+      ? 'Нічого не знайдено за цими фільтрами. Якщо ви щойно забанили, збіги зникли зі списку.'
+      : 'Список порожній: натисніть «Завантажити всіх» або «Шукати в Telegram».'}</td></tr>`;
+  }
+  $('rows').querySelectorAll('[data-av]').forEach(a => a.onclick = () => {
+    $('modalimg').src = '/api/avatar/' + a.dataset.av; $('modal').style.display = 'flex';
+  });
+  $('onlySearchWrap').style.display = searchIds.size ? '' : 'none';
+  $('nsearch').textContent = searchIds.size;
+  $('rows').querySelectorAll('input[data-id]').forEach(c => c.onchange = () => { c.checked ? selected.add(+c.dataset.id) : selected.delete(+c.dataset.id); upd(); });
+  upd();
+}
+
+function upd() {
+  $('sel').textContent = selected.size;
+  $('go').disabled = !selected.size;
+  const kick = $('mode').value === 'kick';
+  $('go').textContent = (kick ? 'Кікнути' : 'Забанити') + (selected.size ? ' (' + selected.size + ')' : '');
+  const active = ['rx', 'dupAv', 'noPhoto', 'noUser', 'onlyDeleted', 'onlyBots', 'longAgo'].filter(i => $(i).checked).length +
+    ($('exc').value.trim() ? 1 : 0) + ($('scope').value !== 'both' ? 1 : 0);
+  $('nfilters').textContent = active ? `(увімкнено: ${active})` : '';
+}
+
+['inc', 'exc', 'scope', 'rx', 'onlyDeleted', 'onlyBots', 'noUser', 'noPhoto', 'dupAv', 'onlySearch', 'longAgo'].forEach(id => $(id).addEventListener('input', apply));
+$('mode').onchange = upd;
+$('selAll').onclick = () => { found.filter(m => !m.admin).forEach(m => selected.add(m.id)); apply(); };
+$('selNone').onclick = () => { selected.clear(); apply(); };
+
+$('go').onclick = async () => {
+  const kick = $('mode').value === 'kick';
+  const byId = new Map(members.map(m => [m.id, m]));
+  const ex = [...selected].slice(0, 5).map(i => { const m = byId.get(i); return m.username ? '@' + m.username : (m.first || i); }).join(', ');
+  if (!confirm(`${kick ? 'Кікнути' : 'Забанити'} ${selected.size} користувачів?\nНапр.: ${ex}…`)) return;
+  const r = await j('/api/ban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [...selected], mode: $('mode').value }) });
+  if (!r.ok) alert(r.error); else pollJob();
+};
+$('modal').onclick = () => { $('modal').style.display = 'none'; $('modalimg').src = ''; };
+$('modalimg').onerror = () => { $('modalimg').alt = 'Фото недоступне'; };
+$('stop').onclick = () => j('/api/job/stop', { method: 'POST' });
+
+async function pollJob() {
+  const s = await j('/api/job');
+  $('progress').style.display = s.total ? '' : 'none';
+  $('stop').style.display = s.running ? '' : 'none';
+  $('barfill').style.width = s.total ? (100 * s.done / s.total) + '%' : '0';
+  $('jobtxt').textContent = s.total ? `${s.done} / ${s.total} · успішно ${s.ok}${s.running ? '' : ' · завершено'}` +
+    (s.waiting ? ` · ⏳ Telegram просить зачекати ${s.waiting} с, це його ліміт; робота продовжиться сама` : '') +
+    (s.floods ? ` · лімітів було: ${s.floods}, пауза між банами тепер ${s.delay.toFixed(1)} с` : '') : '';
+  $('errs').innerHTML = s.errors.slice(-20).map(e => `<div class="err">${esc(e.username ? '@' + e.username : e.id)}: ${esc(e.error)}</div>`).join('');
+  if (s.running) setTimeout(pollJob, 1500); else if (s.total) { await loadMembers(); selected = new Set([...selected].filter(i => members.some(m => m.id === i))); $('grouplist').innerHTML = ''; apply(); refreshState(); }
+}
+
+// форма ніка: літери -> a, цифри -> 9; групуємо за перші 2 символи + послідовність серій
+function runsOf(s) {
+  const runs = [];
+  for (const ch of s) {
+    const t = /\d/.test(ch) ? '9' : /[a-z]/i.test(ch) ? 'a' : '_';
+    if (runs.length && runs[runs.length - 1][0] === t) runs[runs.length - 1][1]++; else runs.push([t, 1]);
+  }
+  return runs;
+}
+const RX = { a: '[a-z]', 9: '\\d', _: '_' };
+function runsRegex(first2, runs) {
+  return '^' + first2.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+    runs.map(([t, n]) => RX[t] + (n > 1 ? '{' + n + '}' : '')).join('') + '$';
+}
+
+$('groups').onclick = () => {
+  const pool = members.filter(m => m.username && !m.admin && (!searchIds.size || !$('onlySearch').checked || searchIds.has(m.id)));
+  const g = new Map();
+  for (const m of pool) {
+    const u = m.username.toLowerCase(), first2 = u.slice(0, 2), runs = runsOf(u.slice(2));
+    const key = first2 + '|' + runs.map(r => r.join('')).join(',');
+    const e = g.get(key) || { first2, runs, n: 0, ex: [] };
+    e.n++; if (e.ex.length < 3) e.ex.push(m.username);
+    g.set(key, e);
+  }
+  const top = [...g.values()].filter(e => e.n >= 3).sort((a, b) => b.n - a.n).slice(0, 30);
+  $('grouplist').innerHTML = top.length ? '<div class="hint">Клік по групі підставляє її як регулярку (нік, без урахування регістру):</div>' +
+    top.map((e, i) => `<div class="grp" data-g="${i}"><b>×${e.n}</b> <code>${esc(runsRegex(e.first2, e.runs))}</code><small>${esc(e.ex.join(', '))}</small></div>`).join('')
+    : '<div class="hint">Груп із 3+ однаковими формами не знайдено.</div>';
+  $('grouplist').querySelectorAll('.grp').forEach(el => el.onclick = () => {
+    const e = top[+el.dataset.g];
+    $('inc').value = runsRegex(e.first2, e.runs); $('rx').checked = true; $('scope').value = 'username';
+    apply();
+  });
+};
+
+// однакові фото дають однакові мініатюри: групуємо за ними (спам-акаунти часто беруть одну картинку)
+function setThumb(t) {
+  thumbSel = t;
+  $('thumbchip').innerHTML = t ? `<div class="hint">Фільтр за аватаркою: <img class="av" src="${t}"> <a href="#" id="clearthumb" style="color:#9ecbff">скинути</a></div>` : '';
+  if (t) $('clearthumb').onclick = e => { e.preventDefault(); setThumb(''); apply(); };
+}
+
+$('avgroups').onclick = () => {
+  const pool = members.filter(m => m.thumb && !m.admin && (!searchIds.size || !$('onlySearch').checked || searchIds.has(m.id)));
+  const g = new Map();
+  for (const m of pool) g.set(m.thumb, (g.get(m.thumb) || 0) + 1);
+  const top = [...g.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 20);
+  $('grouplist').innerHTML = top.length ? '<div class="hint">Однакові аватарки (клік — показати лише їх):</div><div class="row">' +
+    top.map(([t, n], i) => `<div class="grp" data-t="${i}" style="text-align:center"><img class="av" style="width:44px;height:44px" src="${t}"><small>×${n}</small></div>`).join('') + '</div>'
+    : '<div class="hint">Груп із 3+ однаковими аватарками не знайдено.</div>';
+  $('grouplist').querySelectorAll('.grp').forEach(el => el.onclick = () => { setThumb(top[+el.dataset.t][0]); apply(); });
+};
+
+async function loadMembers() {
+  members = (await j('/api/members')).members;
+  dupCounts = new Map();
+  for (const m of members) if (m.thumb) dupCounts.set(m.thumb, (dupCounts.get(m.thumb) || 0) + 1);
+}
+
+async function refreshState() {
+  const s = await j('/api/state');
+  $('chan').textContent = s.channel ? `${s.channel.title} · ${s.channel.count}` : (s.error || '');
+  $('stopsearch').style.display = s.loading ? '' : 'none';
+  $('cancelload').style.display = s.loading ? '' : 'none';
+  $('reload').disabled = s.loading;
+  const of = s.channel ? ` з ~${s.channel.count}` : '';
+  $('meta').textContent = s.loading ? `завантаження… знайдено ${s.load_count}${of}`
+    : (s.loaded_ts ? `у списку ${s.members}${of}${s.complete ? '' : ' (неповний: частину не знайдено пошуком)'}, оновлено ${new Date(s.loaded_ts * 1000).toLocaleString('uk-UA')}` : 'список ще не завантажено');
+  if (s.load_error) $('meta').textContent += ' · помилка: ' + s.load_error;
+  return s;
+}
+
+$('cancelload').onclick = () => j('/api/load/cancel', { method: 'POST' });
+$('stopsearch').onclick = () => j('/api/load/cancel', { method: 'POST' });
+
+// літеральний початок регулярки: «^lik[a-z]{2}\d+» -> «lik»; Telegram шукає саме за початком слова
+function literalPrefix(p) {
+  if (p.includes('|')) return '';
+  const m = p.replace(/^\^/, '').match(/^[A-Za-z0-9_]+/);
+  if (!m) return '';
+  let lit = m[0];
+  const next = p.replace(/^\^/, '')[lit.length];
+  if (next && '?*{+'.includes(next)) lit = lit.slice(0, -1);
+  return lit;
+}
+
+$('search').onclick = async () => {
+  const lines = $('inc').value.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!$('rx').checked && lines.some(l => /^\^|\$$|\[[^\]]*\]|\{\d/.test(l))) { $('rx').checked = true; apply(); }  // схоже на регулярку
+  const queries = $('rx').checked ? [...new Set(lines.map(literalPrefix).filter(q => q.length >= 2))] : lines;
+  if (!queries.length) {
+    alert($('rx').checked ? 'У регулярці немає літерального початку з 2+ символів (наприклад ^lik…). Telegram шукає за початком слова.'
+                          : 'Впишіть шаблони в «Містить».');
+    return;
+  }
+  const r = await j('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ queries }) });
+  if (!r.ok) { alert(r.error); return; }
+  watchSearch();
+};
+
+function watchSearch() {
+  const t = setInterval(async () => {
+    const s = await refreshState();
+    if (!s.loading) {
+      clearInterval(t);
+      await loadMembers();
+      searchIds = new Set(s.search_ids); $('onlySearch').checked = true; $('grouplist').innerHTML = '';
+      apply();
+    }
+  }, 1500);
+}
+
+$('recent').onclick = async () => {
+  const r = await j('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recent: true }) });
+  if (!r.ok) { alert(r.error); return; }
+  watchSearch();
+};
+$('reload').onclick = async () => {
+  await j('/api/load', { method: 'POST' });
+  const t = setInterval(async () => { const s = await refreshState(); if (!s.loading) { clearInterval(t); await loadMembers(); apply(); } }, 1500);
+};
+
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === b));
+  for (const name of ['clean', 'auto']) $('tab-' + name).style.display = name === b.dataset.tab ? '' : 'none';
+});
+
+(async () => { await refreshState(); await loadMembers(); apply(); pollJob(); })();
+</script>
+<script>
+let abMinId = 7500000000;
+async function abLoad(fill) {
+  const s = await j('/api/autoban');
+  const c = s.config, st = s.status;
+  if (fill) {
+    $('abOn').checked = c.enabled; $('abMode').value = c.dry_run ? 'dry' : 'ban';
+    $('abRules').value = c.rules.join('\n'); $('abFresh').checked = c.min_id > 0; $('abAva').checked = c.banned_avatars;
+    $('abWhite').value = c.whitelist.join('\n'); $('abCap').value = c.max_per_hour;
+    if (c.min_id > 0) abMinId = c.min_id;
+  }
+  $('abStatus').textContent = !c.enabled ? 'вимкнено' : (st.last_check
+    ? `перевірка о ${new Date(st.last_check * 1000).toLocaleTimeString('uk-UA')}: останніх ${st.checked}, під правила ${st.matched}` +
+      (st.capped ? ' · досягнуто ліміту на годину' : '') + (st.error ? ' · помилка: ' + st.error : '')
+    : 'чекаю на першу перевірку…');
+  $('abFound').innerHTML = s.found.map(f => `<tr><td>${f.banned ? 'забанено' : 'забанив би'}</td>
+    <td>${f.username ? '@' + esc(f.username) : '—'}</td><td>${esc(f.name)}</td><td class="mono">${f.id}</td>
+    <td class="mono">${esc(f.reason)}</td></tr>`).join('');
+}
+$('abSave').onclick = async () => {
+  const ban = $('abOn').checked && $('abMode').value === 'ban';
+  if (ban && !confirm('Увімкнути автоматичний бан? Акаунти, що підпадають під правила, банитимуться без підтвердження.')) return;
+  const lines = id => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
+  const r = await j('/api/autoban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    enabled: $('abOn').checked, dry_run: $('abMode').value === 'dry', rules: lines('abRules'),
+    min_id: $('abFresh').checked ? abMinId : 0, banned_avatars: $('abAva').checked,
+    whitelist: lines('abWhite'), max_per_hour: parseInt($('abCap').value, 10) || 100 }) });
+  if (!r.ok) { alert(r.error); return; }
+  await abLoad(true);
+};
+abLoad(true); setInterval(() => abLoad(false), 5000);
+</script>
+<script>
+async function checkUpdate() {
+  const u = (await j('/api/update')).available;
+  $('update').style.display = u ? '' : 'none';
+  if (u) $('updtext').textContent = `Доступна версія ${u.version}${u.notes ? ': ' + u.notes : ''}`;
+}
+$('updbtn').onclick = async () => {
+  if (!confirm('Оновити зараз? Застосунок перезапуститься.')) return;
+  $('updbtn').disabled = true; $('updtext').textContent = 'Завантажую оновлення…';
+  const r = await j('/api/update/apply', { method: 'POST' });
+  if (!r.ok) { alert(r.error); $('updbtn').disabled = false; checkUpdate(); return; }
+  $('updtext').textContent = 'Перезапускаюся…';
+};
+checkUpdate(); setInterval(checkUpdate, 3600 * 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Налаштування · Лярворіз</title>
+<style>
+  :root { --bg:#111; --card:#1b1b1b; --line:#2c2c2c; --fg:#eee; --mut:#999; --acc:#3b82f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--fg); font:14px system-ui,sans-serif; padding:16px; }
+  .card { background:var(--card); border-radius:12px; padding:24px; width:min(100%,460px); }
+  h1 { font-size:18px; margin:0 0 4px; } p { color:var(--mut); line-height:1.45; }
+  a { color:#9ecbff; }
+  label { display:block; color:var(--mut); font-size:12px; margin:12px 0 4px; }
+  input { width:100%; background:#101010; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+  button { margin-top:14px; width:100%; background:var(--acc); color:#fff; border:0; border-radius:8px; padding:11px; cursor:pointer; font:inherit; font-weight:600; }
+  button.plain { background:#2a2a2a; font-weight:400; }
+  button.ch { text-align:left; background:#101010; border:1px solid var(--line); font-weight:400; margin-top:8px; }
+  button.ch small { color:var(--mut); display:block; }
+  button:disabled { opacity:.5; }
+  .step { display:none; } .err { color:#ff8a8a; margin-top:10px; min-height:18px; }
+  #list { max-height:45vh; overflow:auto; }
+  .ver { color:var(--mut); font-size:11px; text-align:right; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="step" id="s-keys">
+    <h1>1. Ключі застосунку</h1>
+    <p>Відкрийте <b>my.telegram.org</b> → <i>API development tools</i>, увійдіть своїм номером і створіть застосунок
+      (назва будь-яка). Скопіюйте звідти два значення. Вони зберігаються тільки на цьому комп'ютері.</p>
+    <form id="f-keys">
+      <label>api_id</label><input id="api_id" inputmode="numeric" autocomplete="off">
+      <label>api_hash</label><input id="api_hash" autocomplete="off">
+      <button>Далі</button>
+    </form>
+  </div>
+  <div class="step" id="s-phone">
+    <h1>2. Вхід в акаунт</h1>
+    <p>Акаунт має бути адміном каналу з правом «Блокувати користувачів». Telegram надішле код у ваш застосунок.</p>
+    <form id="f-phone"><label>Номер телефону</label><input id="phone" placeholder="+380…" autocomplete="off"><button>Надіслати код</button></form>
+    <button class="plain" data-go="keys">Змінити ключі</button>
+  </div>
+  <div class="step" id="s-code">
+    <h1>3. Код із Telegram</h1>
+    <p>Вводьте його лише тут, нікому не пересилайте.</p>
+    <form id="f-code"><label>Код</label><input id="code" inputmode="numeric" autocomplete="off"><button>Увійти</button></form>
+    <button class="plain" data-go="phone">Інший номер</button>
+  </div>
+  <div class="step" id="s-password">
+    <h1>Двоетапна перевірка</h1>
+    <p>На акаунті ввімкнено хмарний пароль.</p>
+    <form id="f-password"><label>Пароль</label><input id="password" type="password" autocomplete="off"><button>Увійти</button></form>
+  </div>
+  <div class="step" id="s-channel">
+    <h1>Оберіть канал</h1>
+    <p>Тут лише канали й групи, де ви можете блокувати користувачів. У кожного свої список, журнал і правила.</p>
+    <div id="list">Завантажую…</div>
+    <button class="plain" id="logout">Вийти з акаунта</button>
+  </div>
+  <div class="err" id="err"></div>
+  <div class="ver">Лярворіз v{{ version }}</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function show(name) {
+  document.querySelectorAll('.step').forEach(s => s.style.display = s.id === 's-' + name ? 'block' : 'none');
+  $('err').textContent = '';
+  if (name === 'channel') channels();
+}
+async function post(url, data) {
+  document.querySelectorAll('button').forEach(b => b.disabled = true);
+  $('err').textContent = '';
+  let r;
+  try { r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) })).json(); }
+  catch (e) { r = { ok: false, error: 'Панель не відповідає' }; }
+  document.querySelectorAll('button').forEach(b => b.disabled = false);
+  if (!r.ok) $('err').textContent = r.error;
+  return r;
+}
+function form(id, handler) { $(id).onsubmit = e => { e.preventDefault(); handler(); }; }
+form('f-keys', async () => { if ((await post('/api/setup/keys', { api_id: $('api_id').value, api_hash: $('api_hash').value })).ok) start(); });
+form('f-phone', async () => { if ((await post('/api/setup/phone', { phone: $('phone').value })).ok) show('code'); });
+form('f-code', async () => { const r = await post('/api/setup/code', { code: $('code').value }); if (r.ok) show(r.step === 'password' ? 'password' : 'channel'); });
+form('f-password', async () => { if ((await post('/api/setup/password', { password: $('password').value })).ok) { $('password').value = ''; show('channel'); } });
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => show(b.dataset.go));
+$('logout').onclick = async () => { if (confirm('Вийти з акаунта на цьому комп\'ютері?') && (await post('/api/setup/logout')).ok) show('phone'); };
+
+async function channels() {
+  $('list').textContent = 'Завантажую…';
+  const r = await (await fetch('/api/setup/channels')).json();
+  if (!r.ok) { $('list').textContent = ''; $('err').textContent = r.error; return; }
+  $('list').innerHTML = r.channels.map(c => `<button class="ch" data-id="${c.id}">${esc(c.title)}<small>${c.broadcast ? 'канал' : 'група'}${c.count ? ' · ' + c.count : ''}</small></button>`).join('')
+    || 'Не знайдено жодного каналу, де ви можете блокувати користувачів.';
+  $('list').querySelectorAll('.ch').forEach(b => b.onclick = async () => { if ((await post('/api/setup/channel', { id: b.dataset.id })).ok) location.href = '/'; });
+}
+async function start() {
+  const s = await (await fetch('/api/setup/status')).json();
+  show(!s.has_keys ? 'keys' : s.authorized ? 'channel' : 'phone');
+  if (s.error) $('err').textContent = s.error;
+}
+start();
+</script>
+</body>
+</html>
