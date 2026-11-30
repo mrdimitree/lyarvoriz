@@ -96,7 +96,9 @@ def api_state():
     return jsonify(channel=info, error=error, members=len(_state["members"]),
                    loaded_ts=_state["loaded_ts"], complete=_state["complete"], loading=_state["loading"],
                    load_count=_state["load_count"], load_error=_state["load_error"], search_ids=_state["search_ids"],
-                   ban_delay=config.BAN_DELAY)
+                   ban_delay=config.BAN_DELAY,
+                   list_total=getattr(_bridge, "list_total", 0),
+                   waiting=max(0, int(getattr(_bridge, "flood_until", 0) - time.time())))
 
 
 def members_view():
@@ -331,8 +333,10 @@ def api_banlist_load():
 
     def work():
         try:
+            started = time.time()
             found, complete = bridge().banned_list(
                 lambda n: _state.update(load_count=n), lambda: _state["cancel"])
+            print(f"Банліст: {len(found)} за {time.time() - started:.0f} с, повний: {complete}", flush=True)
             fresh = {m["id"]: m for m in found}
             # повний список замінює кеш (розбанені поза застосунком зникають), частковий лише доповнює
             store.save_banlist(fresh if complete else {**store.load_banlist(), **fresh})

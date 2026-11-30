@@ -73,5 +73,27 @@ class DiscoverTest(unittest.TestCase):
         self.assertGreaterEqual(len(got), 200)
 
 
+class BanlistPagingTest(unittest.TestCase):
+    """Чорний список: сторінки підряд і зупинка, щойно зібрано всю кількість."""
+
+    def test_pages_straight_through_without_prefix_crawl(self):
+        members = make_members(5000)
+        fake, got, complete = run(members, max_pages=500, enough=lambda n: n >= 5000)
+        self.assertEqual((len(got), complete), (5000, True))
+
+    def test_uncapped_server_needs_only_pages(self):
+        fake = FakeTelegram(make_members(5000), cap=10 ** 6)
+        got, complete = asyncio.run(discover(fake.request, lambda n: None, lambda: False, sleep=nosleep,
+                                             max_pages=500, enough=lambda n: n >= 5000))
+        self.assertEqual((len(got), complete, fake.requests), (5000, True, 25))
+
+    def test_capped_server_still_completes_and_stops_early(self):
+        members = make_members(1500)
+        full, _, _ = run(members)
+        fake, got, complete = run(members, max_pages=500, enough=lambda n: n >= 1500)
+        self.assertEqual((len(got), complete), (1500, True))
+        self.assertLessEqual(fake.requests, full.requests)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -138,6 +138,7 @@
   <section style="grid-column:1/-1">
     <div class="toolbar">
       <button id="blload" class="primary">Завантажити банліст каналу</button>
+      <button id="blstop" style="display:none">Зупинити</button>
       <input type="text" id="blq" placeholder="пошук за ніком чи імʼям" style="width:220px">
       <div class="stat">Усього <b id="bltotal">0</b> · обрано <b id="blsel">0</b></div>
       <button id="blall">Обрати всіх</button><button id="blnone">Зняти</button>
@@ -504,10 +505,13 @@ $('blload').onclick = async () => {
   $('blload').disabled = true;
   const t = setInterval(async () => {
     const s = await refreshState();
-    $('blload').textContent = s.loading ? `Завантажую… ${s.load_count}` : 'Завантажити банліст каналу';
+    $('blload').textContent = s.loading ? `Завантажую… ${s.load_count}${s.list_total ? ' з ' + s.list_total : ''}` +
+      (s.waiting ? ` · Telegram просить зачекати ${s.waiting} с` : '') : 'Завантажити банліст каналу';
+    $('blstop').style.display = s.loading ? '' : 'none';
     if (!s.loading) { clearInterval(t); $('blload').disabled = false; loadBanned(); }
   }, 1200);
 };
+$('blstop').onclick = () => post('/api/load/cancel');
 async function unban(body, question) {
   if (!confirm(question)) return;
   const r = await post('/api/unban', body);

@@ -18,6 +18,7 @@ class TelegramBridge:
         self._run(self._connect())
         self._entity = None
         self.flood_until = 0.0  # коли закінчиться поточне очікування FloodWait (для панелі)
+        self.list_total = 0  # скільки всього забанених, за даними Telegram
 
     def _run(self, coro, timeout=None):
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout)
@@ -103,7 +104,10 @@ class TelegramBridge:
                         return await self.client(functions.channels.GetParticipantsRequest(
                             channel=ent, filter=filt, offset=offset, limit=200, hash=0))
                     except errors.FloodWaitError as e:
+                        self.flood_until = time.time() + e.seconds + 1  # панель покаже, що ми чекаємо
+                        print(f"[FloodWait] список: Telegram просить зачекати {e.seconds} с", flush=True)
                         await asyncio.sleep(e.seconds + 1)
+                        self.flood_until = 0.0
 
             def photo_fields(u):
                 ph = getattr(u, "photo", None)
@@ -140,9 +144,19 @@ class TelegramBridge:
             admins = await page(types.ChannelParticipantsAdmins(), 0)
             admin_ids = {u.id for u in admins.users}
 
+            total = 0
+
             async def request(q, offset):
+                nonlocal total
                 kind = types.ChannelParticipantsKicked if banned else types.ChannelParticipantsSearch
-                return rows(await page(kind(q), offset), admin_ids)
+                res = await page(kind(q), offset)
+                if banned and not q:
+                    total = max(total, res.count)
+                    self.list_total = total
+                return rows(res, admin_ids)
+
+            # чорний список гортається підряд, тож префікси потрібні лише якщо Telegram обірве сторінки
+            options = {"max_pages": 500, "enough": lambda n: bool(total) and n >= total} if banned else {}
 
             if recent:  # найновіші вступники: Telegram віддає лише першу сторінку (до 200)
                 got = rows(await page(types.ChannelParticipantsRecent(), 0), admin_ids)
@@ -154,7 +168,7 @@ class TelegramBridge:
                     complete = False
                     break
                 base = len(by_id)
-                members, ok = await discover(request, lambda n: progress(base + n), cancelled, root=root)
+                members, ok = await discover(request, lambda n: progress(base + n), cancelled, root=root, **options)
                 complete = complete and ok
                 for m in members:
                     by_id.setdefault(m["id"], m)
@@ -183,6 +197,7 @@ class TelegramBridge:
 
     def banned_list(self, progress, cancelled=lambda: False):
         """Усі забанені в каналі (чорний список). -> (список dict, повний_чи_ні)."""
+        self.list_total = 0
         return self._enumerate([""], progress, cancelled, with_bots=False, banned=True)
 
     def avatar(self, uid, access_hash):
