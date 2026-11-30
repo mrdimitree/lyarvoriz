@@ -72,6 +72,7 @@ def main():
         return
     try:
         import webview
+        webview.settings["ALLOW_DOWNLOADS"] = True  # експорт правил
         webview.create_window(f"Лярворіз {VERSION}", url, width=1250, height=900)
         webview.start()  # повертається, коли вікно закрили
     except Exception as e:

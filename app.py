@@ -8,6 +8,7 @@ from flask import Flask, abort, jsonify, redirect, render_template, request, sen
 
 import autoban
 import config
+import features
 import store
 import updater
 import wizard
@@ -21,7 +22,7 @@ _bridge = None
 _state = {"members": [], "loaded_ts": 0, "complete": True, "loading": False, "load_count": 0,
           "load_error": None, "cancel": False, "search_ids": []}
 _job = {"running": False, "total": 0, "done": 0, "ok": 0, "errors": [], "action": "", "stop": False,
-        "floods": 0, "delay": 0.0}
+        "floods": 0, "delay": 0.0, "pause_until": 0}
 _lock = threading.Lock()
 
 
@@ -98,9 +99,18 @@ def api_state():
                    ban_delay=config.BAN_DELAY)
 
 
+def members_view():
+    whitelist = set(autoban.load_config()["whitelist"])
+    return [dict(m, safe=autoban.is_safe(m, whitelist)) for m in _state["members"]]
+
+
+def public(member):
+    return {k: v for k, v in member.items() if k != "access_hash"}
+
+
 @app.route("/api/members")
 def api_members():
-    return jsonify(members=[{k: v for k, v in m.items() if k != "access_hash"} for m in _state["members"]])
+    return jsonify(members=[public(m) for m in members_view()])
 
 
 @app.route("/api/load", methods=["POST"])
@@ -192,32 +202,48 @@ def api_load_cancel():
     return jsonify(ok=True)
 
 
-@app.route("/api/ban", methods=["POST"])
-def api_ban():
-    body = request.get_json(silent=True) or {}
-    mode = body.get("mode", "ban")
-    if mode not in ("ban", "kick", "unban"):
-        return jsonify(ok=False, error="Невідомий режим"), 400
-    ids = set(body.get("ids") or [])
-    by_id = {m["id"]: m for m in _state["members"]}
-    targets = [by_id[i] for i in ids if i in by_id and (mode == "unban" or not by_id[i]["admin"])]
-    if not targets:
-        return jsonify(ok=False, error="Нікого обрано (адмінів банити не можна)"), 400
-    if len(targets) > config.MAX_BAN_PER_JOB:
-        return jsonify(ok=False, error=f"За раз не більше {config.MAX_BAN_PER_JOB}"), 400
+def pause(seconds):
+    """Пауза між порціями; кнопка «Зупинити» перериває її одразу."""
+    _job["pause_until"] = int(time.time() + seconds)
+    while time.time() < _job["pause_until"] and not _job["stop"]:
+        time.sleep(0.2)
+    _job["pause_until"] = 0
+
+
+def apply_result(mode, member, banlist):
+    """Що змінюється після успішної дії над одним акаунтом."""
+    if mode == "unban":
+        banlist.pop(member["id"], None)
+        autoban.set_safe(member)  # щоб автобан не забанив помилково розбаненого знову
+    elif mode == "ban":
+        banlist[member["id"]] = member
+        autoban.remember_thumb(member)
+
+
+def start_job(mode, targets):
+    """-> текст помилки або None. Черга зберігається на диск, тож її можна продовжити після перезапуску."""
     with _lock:
         if _job["running"]:
-            return jsonify(ok=False, error="Попередня операція ще триває"), 409
+            return "Попередня операція ще триває"
         _job.update(running=True, total=len(targets), done=0, ok=0, errors=[], action=mode, stop=False,
-                    floods=0, delay=config.BAN_DELAY)
+                    floods=0, delay=config.BAN_DELAY, pause_until=0)
+    store.save_queue(mode, targets)
 
     def work():
-        removed = set()
+        removed, left = set(), list(targets)
+        banlist = store.load_banlist()
         delay = config.BAN_DELAY
+
+        def flush():
+            if mode != "unban" and removed:  # забанених більше немає серед підписників
+                _state["members"] = [x for x in _state["members"] if x["id"] not in removed]
+                store.save_members(_state["members"], _state["complete"])
+            store.save_banlist(banlist)
+            store.save_queue(mode, left)
+
         try:
-            for m in targets:
-                if _job["stop"]:
-                    break
+            while left and not _job["stop"]:
+                m = left[0]
                 try:
                     if mode == "unban":
                         bridge().unban(m["id"], m["access_hash"])
@@ -229,26 +255,124 @@ def api_ban():
                             _job["delay"] = delay
                     _job["ok"] += 1
                     removed.add(m["id"])
-                    if mode == "ban":
-                        autoban.remember_thumb(m)
+                    apply_result(mode, m, banlist)
                     store.log_action(m["id"], m["username"], mode, True)
                 except Exception as e:
                     err = f"{type(e).__name__}: {e}"
                     _job["errors"].append({"id": m["id"], "username": m["username"], "error": err})
                     store.log_action(m["id"], m["username"], mode, False, err)
+                left.pop(0)
                 _job["done"] += 1
-                if len(removed) % 10 == 0 and mode != "unban":  # частково зберігаємо, щоб перезапуск не втратив прогрес
-                    _state["members"] = [x for x in _state["members"] if x["id"] not in removed]
-                    store.save_members(_state["members"], _state["complete"])
+                if _job["done"] % 10 == 0:
+                    flush()
                 time.sleep(delay)
+                if left and _job["done"] % config.BATCH_SIZE == 0:
+                    flush()
+                    pause(config.BATCH_PAUSE)
         finally:
-            if mode != "unban" and removed:  # забанених більше немає серед підписників
-                _state["members"] = [m for m in _state["members"] if m["id"] not in removed]
-                store.save_members(_state["members"], _state["complete"])
+            flush()
             _job["running"] = False
 
     threading.Thread(target=work, daemon=True).start()
+    return None
+
+
+def begin(mode, targets):
+    if not targets:
+        return jsonify(ok=False, error="Нікого обрано (адмінів і винятки банити не можна)"), 400
+    if len(targets) > config.MAX_BAN_PER_JOB:
+        return jsonify(ok=False, error=f"За раз не більше {config.MAX_BAN_PER_JOB}"), 400
+    error = start_job(mode, targets)
+    if error:
+        return jsonify(ok=False, error=error), 409
     return jsonify(ok=True, total=len(targets))
+
+
+@app.route("/api/ban", methods=["POST"])
+def api_ban():
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode", "ban")
+    if mode not in ("ban", "kick"):
+        return jsonify(ok=False, error="Невідомий режим"), 400
+    ids = set(body.get("ids") or [])
+    return begin(mode, [{k: v for k, v in m.items() if k != "safe"}
+                        for m in members_view() if m["id"] in ids and not m["admin"] and not m["safe"]])
+
+
+@app.route("/api/unban", methods=["POST"])
+def api_unban():
+    """ids — обрані з банліста; last — скасувати стільки останніх банів."""
+    body = request.get_json(silent=True) or {}
+    banlist = store.load_banlist()
+    if body.get("last"):
+        order = [uid for _, uid, _, action, ok, _ in store.all_actions() if ok and action == "ban"]
+        ids = list(dict.fromkeys(uid for uid in reversed(order) if uid in banlist))[:max(int(body["last"]), 0)]
+    else:
+        ids = body.get("ids") or []
+    return begin("unban", [banlist[i] for i in ids if i in banlist])
+
+
+@app.route("/api/banlist")
+def api_banlist():
+    last = {}
+    for ts, uid, _, action, ok, _ in store.all_actions():
+        if ok and action == "ban":
+            last[uid] = ts
+    items = [dict(public(m), banned_ts=last.get(uid, 0)) for uid, m in store.load_banlist().items()]
+    return jsonify(banned=sorted(items, key=lambda m: -m["banned_ts"]))
+
+
+@app.route("/api/banlist/load", methods=["POST"])
+def api_banlist_load():
+    with _lock:
+        if _state["loading"] or _job["running"]:
+            return jsonify(ok=False, error="Дочекайтеся завершення поточної операції"), 409
+        _state.update(loading=True, load_count=0, load_error=None, cancel=False)
+
+    def work():
+        try:
+            found, complete = bridge().banned_list(
+                lambda n: _state.update(load_count=n), lambda: _state["cancel"])
+            fresh = {m["id"]: m for m in found}
+            # повний список замінює кеш (розбанені поза застосунком зникають), частковий лише доповнює
+            store.save_banlist(fresh if complete else {**store.load_banlist(), **fresh})
+        except Exception as e:
+            _state["load_error"] = f"{type(e).__name__}: {e}"
+        finally:
+            _state["loading"] = False
+
+    threading.Thread(target=work, daemon=True).start()
+    return jsonify(ok=True)
+
+
+@app.route("/api/safe", methods=["POST"])
+def api_safe():
+    body = request.get_json(silent=True) or {}
+    member = next((m for m in _state["members"] if m["id"] == body.get("id")), None)
+    if not member:
+        return jsonify(ok=False, error="Немає такого підписника"), 404
+    autoban.set_safe(member, bool(body.get("safe", True)))
+    return jsonify(ok=True)
+
+
+@app.route("/api/queue")
+def api_queue():
+    queue = None if _job["running"] else store.load_queue()
+    return jsonify(pending=queue and {"mode": queue["mode"], "count": len(queue["targets"])})
+
+
+@app.route("/api/queue/resume", methods=["POST"])
+def api_queue_resume():
+    queue = store.load_queue()
+    return begin(queue["mode"], queue["targets"]) if queue else (jsonify(ok=False, error="Черга порожня"), 400)
+
+
+@app.route("/api/queue/clear", methods=["POST"])
+def api_queue_clear():
+    if _job["running"]:
+        return jsonify(ok=False, error="Спершу зупиніть операцію"), 409
+    store.save_queue("ban", [])
+    return jsonify(ok=True)
 
 
 @app.route("/api/job")
@@ -284,6 +408,7 @@ def on_channel_changed():
     auto.reset()
 
 
+features.register(app, _state, members_view)
 wizard.register(app, bridge, reset_bridge, is_busy, on_channel_changed)
 
 

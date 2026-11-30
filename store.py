@@ -1,5 +1,6 @@
 """Кеш списку підписників і журнал дій (щоб було що скасувати)."""
 import json
+import os
 import sqlite3
 import time
 
@@ -25,6 +26,52 @@ def _db():
     conn.execute("CREATE TABLE IF NOT EXISTS actions (ts INTEGER, uid INTEGER, username TEXT, "
                  "action TEXT, ok INTEGER, error TEXT)")
     return conn
+
+
+def _path(name):
+    return os.path.join(config.CHANNEL_DIR, name)
+
+
+def _read(name, default):
+    try:
+        with open(_path(name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _write(name, data):
+    tmp = _path(name) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, _path(name))  # обрив посеред запису не зіпсує файл
+
+
+def load_banlist():
+    """{id: учасник} — банліст каналу плюс забанені цим застосунком."""
+    return {m["id"]: m for m in _read("banlist.json", [])}
+
+
+def save_banlist(banlist):
+    _write("banlist.json", list(banlist.values()))
+
+
+def load_queue():
+    return _read("queue.json", None)
+
+
+def save_queue(mode, targets):
+    if targets:
+        _write("queue.json", {"mode": mode, "targets": targets})
+    elif os.path.exists(_path("queue.json")):
+        os.remove(_path("queue.json"))
+
+
+def all_actions():
+    conn = _db()
+    rows = conn.execute("SELECT ts, uid, username, action, ok, error FROM actions ORDER BY rowid").fetchall()
+    conn.close()
+    return rows
 
 
 def banned_ids():

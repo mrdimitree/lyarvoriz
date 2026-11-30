@@ -92,7 +92,7 @@ class TelegramBridge:
             return {"title": getattr(ent, "title", str(ent.id)), "id": ent.id, "count": full.total}
         return self._run(go())
 
-    def _enumerate(self, roots, progress, cancelled, with_bots, recent=False):
+    def _enumerate(self, roots, progress, cancelled, with_bots, recent=False, banned=False):
         """Збирає учасників за пошуковими коренями. -> (список dict, повний_чи_ні)."""
         async def go():
             ent = await self._channel()
@@ -122,7 +122,8 @@ class TelegramBridge:
                 users = {u.id: u for u in res.users}
                 out = []
                 for p in res.participants:
-                    u = users.get(getattr(p, "user_id", None))
+                    # у банлісті замість user_id стоїть peer
+                    u = users.get(getattr(p, "user_id", None) or getattr(getattr(p, "peer", None), "user_id", None))
                     if u is None:
                         continue
                     has_photo, thumb = photo_fields(u)
@@ -140,7 +141,8 @@ class TelegramBridge:
             admin_ids = {u.id for u in admins.users}
 
             async def request(q, offset):
-                return rows(await page(types.ChannelParticipantsSearch(q), offset), admin_ids)
+                kind = types.ChannelParticipantsKicked if banned else types.ChannelParticipantsSearch
+                return rows(await page(kind(q), offset), admin_ids)
 
             if recent:  # найновіші вступники: Telegram віддає лише першу сторінку (до 200)
                 got = rows(await page(types.ChannelParticipantsRecent(), 0), admin_ids)
@@ -178,6 +180,10 @@ class TelegramBridge:
     def recent_members(self, progress, cancelled=lambda: False):
         """Найновіші підписники (до 200): ліміт Telegram, глибше за цей список він не віддає."""
         return self._enumerate([], progress, cancelled, with_bots=False, recent=True)
+
+    def banned_list(self, progress, cancelled=lambda: False):
+        """Усі забанені в каналі (чорний список). -> (список dict, повний_чи_ні)."""
+        return self._enumerate([""], progress, cancelled, with_bots=False, banned=True)
 
     def avatar(self, uid, access_hash):
         """Малий аватар (JPEG-байти) або None."""

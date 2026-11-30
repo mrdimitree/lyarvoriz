@@ -81,6 +81,20 @@ def save_config(new):
     return None
 
 
+def is_safe(member, whitelist):
+    username = (member.get("username") or "").lower()
+    return str(member["id"]) in whitelist or bool(username and username in whitelist)
+
+
+def set_safe(member, safe=True):
+    """«Це не спам»: у винятках за ID, тож зміна ніка нічого не ламає."""
+    keys = {str(member["id"]), (member.get("username") or "").lower()} - {""}
+    whitelist = [w for w in load_config()["whitelist"] if w not in keys]
+    if safe:
+        whitelist.append(str(member["id"]))
+    save_config({"whitelist": whitelist})
+
+
 def load_thumbs():
     try:
         with open(thumbs_path(), encoding="utf-8") as f:
@@ -107,7 +121,7 @@ def match(member, cfg, thumbs):
     if member["admin"]:
         return None
     username = (member["username"] or "").lower()
-    if str(member["id"]) in cfg["whitelist"] or (username and username in cfg["whitelist"]):
+    if is_safe(member, cfg["whitelist"]):
         return None
     if cfg["min_id"] and member["id"] <= cfg["min_id"]:
         return None

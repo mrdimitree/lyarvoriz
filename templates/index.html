@@ -56,16 +56,34 @@
   .toolbar .stat { margin:0 6px 0 0; } .toolbar select { width:auto; } .grow { flex:1; }
   .toolbar button.red { width:auto; margin:0; padding:9px 18px; }
   #update { padding:8px 16px; background:#16263f; display:flex; gap:12px; align-items:center; }
+  .strip { padding:8px 16px; background:#3a2f12; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .wide { max-width:1300px; margin:0 auto; padding:0 14px; }
+  .cards { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .card { background:#101010; border:1px solid var(--line); border-radius:8px; padding:10px 14px; min-width:130px; }
+  .card b { font-size:22px; display:block; } .card span { color:var(--mut); font-size:12px; }
+  .chart { display:flex; gap:6px; align-items:flex-end; height:140px; margin-bottom:6px; }
+  .chart div { flex:1; text-align:center; font-size:11px; color:var(--mut); display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+  .chart i { display:block; background:var(--acc); border-radius:4px 4px 0 0; }
+  a.btn { background:#2a2a2a; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; text-decoration:none; }
+  td button { padding:2px 8px; font-size:12px; } .tag.s { background:#14432a; } .tag.sc { background:#5a2323; }
 </style>
 </head>
 <body>
 <header>
   <div class="title"><b>Лярворіз</b> <span class="ver">v{{ version }}</span></div>
   <div class="chinfo"><span id="chan">…</span> · <a href="/setup">змінити</a><small id="meta"></small></div>
-  <nav><button class="tab on" data-tab="clean">Чистка</button><button class="tab" data-tab="auto">Автобан</button></nav>
+  <nav><button class="tab on" data-tab="clean">Чистка</button><button class="tab" data-tab="banned">Забанені</button><button class="tab" data-tab="auto">Автобан</button><button class="tab" data-tab="stats">Статистика</button></nav>
 </header>
 <div id="update" style="display:none">
   <span id="updtext"></span> <button id="updbtn" class="primary">Оновити</button>
+</div>
+<div id="queue" class="strip" style="display:none"><span id="queuetxt"></span> <button id="queuego" class="primary">Продовжити</button> <button id="queuedrop">Скасувати чергу</button></div>
+<div class="wide">
+    <div id="progress" style="display:none">
+      <div class="bar"><i id="barfill"></i></div>
+      <div class="row"><div class="stat" id="jobtxt"></div><button id="stop" style="display:none">Зупинити</button></div>
+      <div class="log" id="errs"></div>
+    </div>
 </div>
 <main id="tab-clean">
   <section>
@@ -80,6 +98,9 @@
     <label class="chk" id="onlySearchWrap" style="display:none"><input type="checkbox" id="onlySearch" checked>Лише результати пошуку (<span id="nsearch">0</span>)</label>
 
     <h2>Підказати шаблон</h2>
+    <div class="row"><button id="similar" class="primary" title="Вчиться на банлісті: будова ніків, аватарки, свіжий ID">Знайти схожих на забанених</button></div>
+    <label class="chk" id="susWrap" style="display:none"><input type="checkbox" id="onlySus" checked>Лише підозрілі (<span id="nsus">0</span>)</label>
+    <div id="simlist"></div>
     <div class="row"><button id="groups">Схожі ніки</button><button id="avgroups">Однакові аватарки</button></div>
     <div id="thumbchip"></div>
     <div id="grouplist"></div>
@@ -109,13 +130,33 @@
       <select id="mode"><option value="ban">Бан назавжди</option><option value="kick">Кік (зможуть повернутися)</option></select>
       <button class="red" id="go" disabled>Забанити</button>
     </div>
-    <div id="progress" style="display:none">
-      <div class="bar"><i id="barfill"></i></div>
-      <div class="row"><div class="stat" id="jobtxt"></div><button id="stop" style="display:none">Зупинити</button></div>
-      <div class="log" id="errs"></div>
-    </div>
     <div class="hint" id="shown"></div>
     <div class="scroll"><table><tbody id="rows"></tbody></table></div>
+  </section>
+</main>
+<main id="tab-banned" style="display:none">
+  <section style="grid-column:1/-1">
+    <div class="toolbar">
+      <button id="blload" class="primary">Завантажити банліст каналу</button>
+      <input type="text" id="blq" placeholder="пошук за ніком чи імʼям" style="width:220px">
+      <div class="stat">Усього <b id="bltotal">0</b> · обрано <b id="blsel">0</b></div>
+      <button id="blall">Обрати всіх</button><button id="blnone">Зняти</button>
+      <button id="blunban" disabled>Розбанити обраних</button>
+      <span class="grow"></span>
+      <input type="text" id="undon" value="10" style="width:64px" inputmode="numeric">
+      <button id="undo">Скасувати останні банів</button>
+    </div>
+    <div class="hint">Розбанені потрапляють у винятки. У канал вони не повертаються самі: їм треба підписатися знову.</div>
+    <div class="scroll"><table><tbody id="blrows"></tbody></table></div>
+  </section>
+</main>
+<main id="tab-stats" style="display:none">
+  <section style="grid-column:1/-1">
+    <div id="sttop" class="cards"></div>
+    <h2>Забанено за днями (14 днів)</h2>
+    <div id="stdays" class="chart"></div>
+    <h2>За якими правилами</h2>
+    <table><tbody id="strules"></tbody></table>
   </section>
 </main>
 <main id="tab-auto" style="display:none">
@@ -136,6 +177,8 @@
       <textarea id="abWhite" style="min-height:44px"></textarea>
       <label>Не більше банів на годину</label>
       <input type="text" id="abCap">
+      <div class="row"><a class="btn" id="rexport" href="/api/rules/export" download="lyarvoriz-rules.json">Експорт правил</a>
+        <button id="rimportbtn">Імпорт правил</button><input type="file" id="rimport" accept=".json" style="display:none"></div>
     </details>
     <div class="scroll" style="max-height:50vh"><table><tbody id="abFound"></tbody></table></div>
   </section>
@@ -145,7 +188,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const SHOW_LIMIT = 500;
-let members = [], found = [], selected = new Set(), searchIds = new Set(), thumbSel = '', dupCounts = new Map();
+let sus = null, banned = [], blSelected = new Set(), members = [], found = [], selected = new Set(), searchIds = new Set(), thumbSel = '', dupCounts = new Map();
 
 async function j(url, opts) { return (await fetch(url, opts)).json(); }
 
@@ -160,6 +203,7 @@ function matcher() {
   const texts = m => scope === 'username' ? [m.username] : scope === 'name' ? [(m.first + ' ' + m.last).trim()]
     : [m.username, (m.first + ' ' + m.last).trim()];
   return m => {
+    if (sus && $('onlySus').checked && !sus[m.id]) return false;
     if ($('onlyDeleted').checked && !m.deleted) return false;
     if ($('onlyBots').checked && !m.bot) return false;
     if ($('noUser').checked && m.username) return false;
@@ -178,20 +222,28 @@ function matcher() {
 function apply() {
   const f = matcher();
   found = members.filter(f);
+  if (sus) found.sort((a, b) => (sus[b.id]?.score || 0) - (sus[a.id]?.score || 0));
   $('found').textContent = found.length;
   $('shown').textContent = found.length > SHOW_LIMIT ? `Показано ${SHOW_LIMIT} з ${found.length}; «Обрати всіх» бере всіх знайдених.` : '';
   $('rows').innerHTML = found.slice(0, SHOW_LIMIT).map(m => `<tr title="ID ${m.id}">
-    <td><input type="checkbox" data-id="${m.id}" ${selected.has(m.id) ? 'checked' : ''} ${m.admin ? 'disabled' : ''}></td>
+    <td><input type="checkbox" data-id="${m.id}" ${selected.has(m.id) ? 'checked' : ''} ${m.admin || m.safe ? 'disabled' : ''}></td>
     <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">📷</span>`)
          : `<span class="av none">${esc(((m.first || m.username || '?')[0] || '?').toUpperCase())}</span>`}</td>
     <td>${m.username ? '@' + esc(m.username) : '<span style="color:var(--mut)">—</span>'}</td>
     <td>${esc((m.first + ' ' + m.last).trim())}</td>
-    <td>${m.deleted ? '<span class="tag d">видалений</span>' : ''}${m.bot ? '<span class="tag b">бот</span>' : ''}${m.admin ? '<span class="tag a">адмін</span>' : ''}<span style="color:var(--mut)">${esc(m.status.replace('UserStatus', ''))}</span></td></tr>`).join('');
+    <td>${m.deleted ? '<span class="tag d">видалений</span>' : ''}${m.bot ? '<span class="tag b">бот</span>' : ''}${m.admin ? '<span class="tag a">адмін</span>' : ''}<span style="color:var(--mut)">${esc(m.status.replace('UserStatus', ''))}</span>${m.safe ? ' <span class="tag s">виняток</span>' : ''}${sus && sus[m.id] ? ` <span class="tag sc" title="${esc(sus[m.id].reasons.join(', '))}">бал ${sus[m.id].score}: ${esc(sus[m.id].reasons.join(', '))}</span>` : ''}</td>
+    <td>${m.admin ? '' : `<button data-safe="${m.id}">${m.safe ? 'прибрати виняток' : 'не спам'}</button>`}</td></tr>`).join('');
   if (!found.length) {
-    $('rows').innerHTML = `<tr><td colspan="5" style="color:var(--mut);padding:18px">${members.length
+    $('rows').innerHTML = `<tr><td colspan="6" style="color:var(--mut);padding:18px">${members.length
       ? 'Нічого не знайдено за цими фільтрами. Якщо ви щойно забанили, збіги зникли зі списку.'
       : 'Список порожній: натисніть «Завантажити всіх» або «Шукати в Telegram».'}</td></tr>`;
   }
+  $('rows').querySelectorAll('[data-safe]').forEach(b => b.onclick = async () => {
+    const m = members.find(x => x.id === +b.dataset.safe);
+    const r = await j('/api/safe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m.id, safe: !m.safe }) });
+    if (!r.ok) return alert(r.error);
+    m.safe = !m.safe; if (m.safe) selected.delete(m.id); apply();
+  });
   $('rows').querySelectorAll('[data-av]').forEach(a => a.onclick = () => {
     $('modalimg').src = '/api/avatar/' + a.dataset.av; $('modal').style.display = 'flex';
   });
@@ -211,9 +263,9 @@ function upd() {
   $('nfilters').textContent = active ? `(увімкнено: ${active})` : '';
 }
 
-['inc', 'exc', 'scope', 'rx', 'onlyDeleted', 'onlyBots', 'noUser', 'noPhoto', 'dupAv', 'onlySearch', 'longAgo'].forEach(id => $(id).addEventListener('input', apply));
+['inc', 'exc', 'scope', 'rx', 'onlyDeleted', 'onlyBots', 'noUser', 'noPhoto', 'dupAv', 'onlySearch', 'longAgo', 'onlySus'].forEach(id => $(id).addEventListener('input', apply));
 $('mode').onchange = upd;
-$('selAll').onclick = () => { found.filter(m => !m.admin).forEach(m => selected.add(m.id)); apply(); };
+$('selAll').onclick = () => { found.filter(m => !m.admin && !m.safe).forEach(m => selected.add(m.id)); apply(); };
 $('selNone').onclick = () => { selected.clear(); apply(); };
 
 $('go').onclick = async () => {
@@ -235,9 +287,10 @@ async function pollJob() {
   $('barfill').style.width = s.total ? (100 * s.done / s.total) + '%' : '0';
   $('jobtxt').textContent = s.total ? `${s.done} / ${s.total} · успішно ${s.ok}${s.running ? '' : ' · завершено'}` +
     (s.waiting ? ` · ⏳ Telegram просить зачекати ${s.waiting} с, це його ліміт; робота продовжиться сама` : '') +
+    (s.pause_until ? ` · пауза між порціями, продовжу о ${new Date(s.pause_until * 1000).toLocaleTimeString('uk-UA')}` : '') +
     (s.floods ? ` · лімітів було: ${s.floods}, пауза між банами тепер ${s.delay.toFixed(1)} с` : '') : '';
   $('errs').innerHTML = s.errors.slice(-20).map(e => `<div class="err">${esc(e.username ? '@' + e.username : e.id)}: ${esc(e.error)}</div>`).join('');
-  if (s.running) setTimeout(pollJob, 1500); else if (s.total) { await loadMembers(); selected = new Set([...selected].filter(i => members.some(m => m.id === i))); $('grouplist').innerHTML = ''; apply(); refreshState(); }
+  if (s.running) setTimeout(pollJob, 1500); else if (s.total) { await loadMembers(); selected = new Set([...selected].filter(i => members.some(m => m.id === i))); $('grouplist').innerHTML = ''; apply(); refreshState(); loadBanned(); checkQueue(); }
 }
 
 // форма ніка: літери -> a, цифри -> 9; групуємо за перші 2 символи + послідовність серій
@@ -365,7 +418,9 @@ $('reload').onclick = async () => {
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === b));
-  for (const name of ['clean', 'auto']) $('tab-' + name).style.display = name === b.dataset.tab ? '' : 'none';
+  if (b.dataset.tab === 'banned') loadBanned();
+  if (b.dataset.tab === 'stats') loadStats();
+  for (const name of ['clean', 'banned', 'auto', 'stats']) $('tab-' + name).style.display = name === b.dataset.tab ? '' : 'none';
 });
 
 (async () => { await refreshState(); await loadMembers(); apply(); pollJob(); })();
@@ -416,6 +471,106 @@ $('updbtn').onclick = async () => {
   $('updtext').textContent = 'Перезапускаюся…';
 };
 checkUpdate(); setInterval(checkUpdate, 3600 * 1000);
+</script>
+<script>
+const post = (url, body) => j(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+// ---------- забанені ----------
+function blFiltered() {
+  const q = $('blq').value.trim().toLowerCase().replace(/^@/, '');
+  return banned.filter(m => !q || (m.username + ' ' + m.first + ' ' + m.last).toLowerCase().includes(q));
+}
+function renderBanned() {
+  const list = blFiltered();
+  $('bltotal').textContent = banned.length; $('blsel').textContent = blSelected.size; $('blunban').disabled = !blSelected.size;
+  $('blrows').innerHTML = list.slice(0, 500).map(m => `<tr title="ID ${m.id}"><td><input type="checkbox" data-bl="${m.id}" ${blSelected.has(m.id) ? 'checked' : ''}></td>
+    <td>${m.thumb ? `<img class="av" src="${m.thumb}">` : '<span class="av none">?</span>'}</td>
+    <td>${m.username ? '@' + esc(m.username) : '—'}</td><td>${esc((m.first + ' ' + m.last).trim())}</td>
+    <td style="color:var(--mut)">${m.banned_ts ? new Date(m.banned_ts * 1000).toLocaleString('uk-UA') : ''}</td></tr>`).join('')
+    || '<tr><td style="color:var(--mut);padding:18px">Порожньо. Натисніть «Завантажити банліст каналу».</td></tr>';
+  $('blrows').querySelectorAll('[data-bl]').forEach(c => c.onchange = () => { c.checked ? blSelected.add(+c.dataset.bl) : blSelected.delete(+c.dataset.bl); renderBanned(); });
+}
+async function loadBanned() {
+  banned = (await j('/api/banlist')).banned;
+  blSelected = new Set([...blSelected].filter(i => banned.some(m => m.id === i)));
+  renderBanned();
+}
+$('blq').oninput = renderBanned;
+$('blall').onclick = () => { blFiltered().forEach(m => blSelected.add(m.id)); renderBanned(); };
+$('blnone').onclick = () => { blSelected.clear(); renderBanned(); };
+$('blload').onclick = async () => {
+  const r = await post('/api/banlist/load');
+  if (!r.ok) return alert(r.error);
+  $('blload').disabled = true;
+  const t = setInterval(async () => {
+    const s = await refreshState();
+    $('blload').textContent = s.loading ? `Завантажую… ${s.load_count}` : 'Завантажити банліст каналу';
+    if (!s.loading) { clearInterval(t); $('blload').disabled = false; loadBanned(); }
+  }, 1200);
+};
+async function unban(body, question) {
+  if (!confirm(question)) return;
+  const r = await post('/api/unban', body);
+  if (!r.ok) return alert(r.error);
+  blSelected.clear(); pollJob();
+}
+$('blunban').onclick = () => unban({ ids: [...blSelected] }, `Розбанити ${blSelected.size}?`);
+$('undo').onclick = () => { const n = parseInt($('undon').value, 10); if (n > 0) unban({ last: n }, `Скасувати останні ${n} банів?`); };
+
+// ---------- незавершена черга ----------
+async function checkQueue() {
+  const q = (await j('/api/queue')).pending;
+  $('queue').style.display = q ? '' : 'none';
+  if (q) $('queuetxt').textContent = `Незавершена черга: ${q.mode === 'unban' ? 'розбанити' : q.mode === 'kick' ? 'кікнути' : 'забанити'} ще ${q.count}.`;
+}
+$('queuego').onclick = async () => { const r = await post('/api/queue/resume'); if (!r.ok) return alert(r.error); $('queue').style.display = 'none'; pollJob(); };
+$('queuedrop').onclick = async () => { if (!confirm('Скасувати незавершену чергу?')) return; await post('/api/queue/clear'); checkQueue(); };
+
+// ---------- схожі на забанених ----------
+$('similar').onclick = async () => {
+  const r = await post('/api/similar');
+  if (!r.ok) return alert(r.error);
+  sus = r.suspects; $('susWrap').style.display = ''; $('onlySus').checked = true;
+  $('nsus').textContent = Object.keys(sus).length;
+  $('simlist').innerHTML = `<div class="hint">Вивчено забанених: ${r.learned_from}. Шаблонів: ${r.patterns.length}, аватарок-ознак: ${r.avatars}. Перегляньте список перед баном.</div>` +
+    r.patterns.slice(0, 15).map((p, i) => `<div class="grp" data-p="${i}"><code>${esc(p.pattern)}</code><small>серед забанених ${p.banned} · серед підписників ${p.members}</small></div>`).join('') +
+    `<div class="row">${r.patterns.length ? '<button id="addrules">Додати шаблони в правила автобану</button>' : ''}<button id="clearsim">Скинути</button></div>`;
+  $('simlist').querySelectorAll('[data-p]').forEach(el => el.onclick = () => {
+    $('inc').value = r.patterns[+el.dataset.p].pattern; $('rx').checked = true; $('scope').value = 'username'; $('onlySus').checked = false; apply();
+  });
+  $('clearsim').onclick = () => { sus = null; $('susWrap').style.display = 'none'; $('simlist').innerHTML = ''; apply(); };
+  if ($('addrules')) $('addrules').onclick = async () => {
+    const a = await post('/api/rules/import', { add: r.patterns.map(p => p.pattern) });
+    if (!a.ok) return alert(a.error);
+    alert(`Додано правил: ${a.added}`); abLoad(true);
+  };
+  apply();
+};
+
+// ---------- правила ----------
+$('rimportbtn').onclick = () => $('rimport').click();
+$('rimport').onchange = async () => {
+  const file = $('rimport').files[0]; $('rimport').value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { return alert('Файл не є JSON'); }
+  delete data.add;
+  const r = await post('/api/rules/import', data);
+  if (!r.ok) return alert(r.error);
+  alert(`Додано правил: ${r.added}`); abLoad(true);
+};
+
+// ---------- статистика ----------
+async function loadStats() {
+  const s = await j('/api/stats');
+  const card = (n, t) => `<div class="card"><b>${n}</b><span>${t}</span></div>`;
+  $('sttop').innerHTML = card(s.banned_now, 'зараз у бані (з цього застосунку)') + card(s.removed_total, 'банів і кіків усього') +
+    card(s.auto, 'з них автобаном') + card(s.unbans, 'розбанено') + card(s.errors, 'помилок');
+  const max = Math.max(1, ...s.days.map(d => d.count));
+  $('stdays').innerHTML = s.days.map(d => `<div>${d.count || ''}<i style="height:${Math.round(d.count / max * 100)}px"></i>${d.day}</div>`).join('');
+  $('strules').innerHTML = s.rules.map(r => `<tr><td class="mono">${esc(r.rule)}</td><td>${r.count}</td></tr>`).join('') || '<tr><td style="color:var(--mut)">Ще немає банів</td></tr>';
+}
+loadBanned(); checkQueue();
 </script>
 </body>
 </html>

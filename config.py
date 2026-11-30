@@ -25,7 +25,10 @@ if not FROZEN:  # .env лишається для запуску з вихідн�
     _load_env(os.path.join(BASE_DIR, ".env"))
 
 BAN_DELAY = max(float(os.environ.get("BAN_DELAY") or 1.5), 1.0)
-MAX_BAN_PER_JOB = int(os.environ.get("MAX_BAN_PER_JOB") or 2000)
+MAX_BAN_PER_JOB = int(os.environ.get("MAX_BAN_PER_JOB") or 10000)
+# великі партії діляться на порції: після ~300 банів поспіль Telegram змушує чекати
+BATCH_SIZE = max(int(os.environ.get("BATCH_SIZE") or 250), 1)
+BATCH_PAUSE = max(int(os.environ.get("BATCH_PAUSE") or 300), 0)
 SESSION_PATH = os.path.join(DATA_DIR, "cleaner")
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 
