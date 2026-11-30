@@ -30,8 +30,15 @@
 **Оновлення** приймаються лише з підписом розробника ([updater.py](updater.py), відкритий ключ у
 [update_key.py](update_key.py)) і встановлюються тільки після натискання кнопки.
 
-Відкритий код показує, що робить програма, але сам по собі не доводить, що готовий `.exe` зібраний саме з нього.
-Якщо це важливо, зберіть програму самі.
+**Чи `.exe` справді зібраний з цього коду?** Починаючи з версії 1.3.3 його збирає GitHub Actions за відкритим
+[сценарієм](.github/workflows/release.yml) і додає свідоцтво походження. Перевірити завантажений файл
+(потрібен [GitHub CLI](https://cli.github.com/)):
+
+```
+gh attestation verify Lyarvoriz.exe --repo mrdimitree/lyarvoriz
+```
+
+Журнали збірок видно на вкладці [Actions](https://github.com/mrdimitree/lyarvoriz/actions).
 
 ## Запуск і збірка з коду
 
@@ -61,8 +68,9 @@ venv\Scripts\python -c "import release; release.build()"
 ## Для розробника: випуск версії
 
 1. Підняти `VERSION` у `version.py`, закомітити й запушити.
-2. `build.bat --publish "що нового"` збирає, підписує й створює GitHub Release (потрібні `gh` і секретний ключ
-   `%USERPROFILE%\.lyarvoriz\release_key.pem`, якого в репозиторії немає).
+2. `build.bat --publish "що нового"`: ставить тег, чекає на збірку в GitHub Actions, перевіряє свідоцтво,
+   підписує оновлення локальним ключем і публікує реліз. Потрібні `gh` і секретний ключ
+   `%USERPROFILE%\.lyarvoriz\release_key.pem` (його немає ні в репозиторії, ні на GitHub).
 
 ## Ліцензія
 

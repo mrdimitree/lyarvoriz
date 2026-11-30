@@ -1,8 +1,10 @@
-"""Реліз: збирає .exe, підписує опис, складає в dist/release і створює GitHub Release.
+"""Реліз. .exe збирає GitHub Actions (.github/workflows/release.yml), підпис робиться тут.
 
-  python release.py --init-key            один раз: створює ключ підпису
-  python release.py "що нового"           збірка поточної версії з version.py
-  python release.py --publish "що нового" збірка і GitHub Release vX.Y.Z (потрібен gh)
+  python release.py --init-key               один раз: створює ключ підпису
+  python release.py --publish "що нового"    тег vX.Y.Z -> збірка на GitHub -> перевірка -> підпис -> реліз
+  python release.py                          локальна збірка і підпис у dist/release (нічого не викладає)
+
+--publish бере версію з version.py; її коміт має бути вже запушений. Повторний запуск продовжує з місця збою.
 """
 import base64
 import hashlib
@@ -11,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 import rsa
 
@@ -24,12 +27,56 @@ PUBLIC_REPO = "mrdimitree/lyarvoriz"
 GH = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
 
 
-def publish(out, version, notes):
-    """GitHub Release з тегом vX.Y.Z. Наявний тег gh не перезапише: спершу підніміть VERSION."""
-    files = [os.path.join(out, name) for name in (ASSET, "release.json", "release.json.sig")]
-    body = (notes or f"Версія {version}") + f"\n\n**Завантажте `{ASSET}`**, решта файлів службові."
-    subprocess.check_call([GH, "release", "create", f"v{version}", *files, "--repo", PUBLIC_REPO,
-                           "--title", f"Лярворіз {version}", "--notes", body, "--latest"])
+def run(*args):
+    return subprocess.check_output(args, cwd=ROOT, text=True, encoding="utf-8").strip()
+
+
+def push_tag(tag):
+    if run("git", "status", "--porcelain"):
+        sys.exit("Є незакомічені зміни: спершу закомітьте й запуште їх")
+    run("git", "fetch", "-q", "origin")
+    head = run("git", "rev-parse", "HEAD")
+    if head != run("git", "rev-parse", "origin/main"):
+        sys.exit("HEAD не збігається з origin/main: спершу git push")
+    if not run("git", "ls-remote", "--tags", "origin", tag):
+        if not run("git", "tag", "--list", tag):
+            run("git", "tag", tag)
+        run("git", "push", "-q", "origin", tag)
+
+
+def wait_for_build(tag):
+    for _ in range(30):
+        found = run(GH, "run", "list", "--repo", PUBLIC_REPO, "--workflow", "release.yml", "--branch", tag,
+                    "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId")
+        if found:
+            break
+        time.sleep(4)
+    else:
+        sys.exit("GitHub не почав збірку: перевірте вкладку Actions")
+    print(f"Збірка: https://github.com/{PUBLIC_REPO}/actions/runs/{found}")
+    subprocess.check_call([GH, "run", "watch", found, "--repo", PUBLIC_REPO, "--exit-status", "--interval", "15"],
+                          cwd=ROOT, stdout=subprocess.DEVNULL)
+
+
+def finalize(tag, version, notes, key_pem):
+    """Бере .exe з чернетки, перевіряє, що його зібрав наш сценарій з цього тегу, підписує й публікує."""
+    built = os.path.join(ROOT, "build", "from-github")
+    shutil.rmtree(built, ignore_errors=True)
+    subprocess.check_call([GH, "release", "download", tag, "--repo", PUBLIC_REPO, "--pattern", ASSET, "--dir", built])
+    exe = os.path.join(built, ASSET)
+    subprocess.check_call([GH, "attestation", "verify", exe, "--repo", PUBLIC_REPO,
+                           "--signer-workflow", f"{PUBLIC_REPO}/.github/workflows/release.yml",
+                           "--source-ref", f"refs/tags/{tag}",
+                           "--source-digest", run("git", "rev-parse", tag + "^{commit}")])
+    write_release(exe, version, notes, OUT, key_pem)
+    subprocess.check_call([GH, "release", "upload", tag, os.path.join(OUT, "release.json"),
+                           os.path.join(OUT, "release.json.sig"), "--repo", PUBLIC_REPO, "--clobber"])
+    body = (notes or f"Версія {version}") + (
+        f"\n\n**Завантажте `{ASSET}`**, решта файлів службові.\n\n"
+        f"`.exe` зібраний GitHub Actions з коду тегу `{tag}`. Перевірити:\n"
+        f"```\ngh attestation verify {ASSET} --repo {PUBLIC_REPO}\n```")
+    subprocess.check_call([GH, "release", "edit", tag, "--repo", PUBLIC_REPO, "--draft=false", "--latest",
+                           "--title", f"Лярворіз {version}", "--notes", body])
 
 
 def init_key():
@@ -73,15 +120,23 @@ def main():
         return init_key()
     if not os.path.exists(KEY_PATH):
         sys.exit("Немає ключа підпису: python release.py --init-key")
-    exe = build(dist="build/out")  # окрема тека: запущений dist\*.exe не заважає
     notes = " ".join(a for a in sys.argv[1:] if a != "--publish")
     with open(KEY_PATH, "rb") as f:
-        write_release(exe, VERSION, notes, OUT, f.read())
+        key_pem = f.read()
     if "--publish" in sys.argv:
-        publish(OUT, VERSION, notes)
-        print(f"\nВерсію {VERSION} викладено.")
+        tag = f"v{VERSION}"
+        push_tag(tag)
+        draft = subprocess.run([GH, "release", "view", tag, "--repo", PUBLIC_REPO, "--json", "isDraft",
+                                "--jq", ".isDraft"], capture_output=True, text=True).stdout.strip()
+        if draft == "false":
+            sys.exit(f"Реліз {tag} уже опублікований: підніміть VERSION у version.py")
+        if draft != "true":
+            wait_for_build(tag)
+        finalize(tag, VERSION, notes, key_pem)
+        print(f"\nВерсію {VERSION} викладено: https://github.com/{PUBLIC_REPO}/releases/tag/{tag}")
     else:
-        print(f"\nГотово: {OUT}  (викласти: додайте --publish)")
+        write_release(build(dist="build/out"), VERSION, notes, OUT, key_pem)  # запущений dist\\*.exe не заважає
+        print(f"\nГотово: {OUT}")
 
 
 if __name__ == "__main__":

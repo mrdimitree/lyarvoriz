@@ -1,0 +1,38 @@
+name: release
+
+# Збирає .exe з коду тегу, додає свідоцтво походження і створює ЧЕРНЕТКУ релізу.
+# Підписує оновлення і публікує реліз розробник у себе: ключ підпису на GitHub не потрапляє.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write       # чернетка релізу
+  id-token: write       # свідоцтво походження
+  attestations: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements.txt
+      - name: Тег відповідає версії в коді
+        run: python -c "import os, version; assert os.environ['GITHUB_REF_NAME'] == 'v' + version.VERSION, 'тег не збігається з version.py'"
+      - name: Тести
+        run: python -W ignore -m unittest discover -s tests
+      - name: Збірка
+        run: |
+          python -c "import release, shutil; shutil.copy(release.build(), release.ASSET)"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: Lyarvoriz.exe
+      - name: Чернетка релізу
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" Lyarvoriz.exe --draft --verify-tag --title "Лярворіз $env:GITHUB_REF_NAME" --notes "Збирається"
