@@ -55,6 +55,10 @@ class SimilarTest(unittest.TestCase):
         self.assertEqual(list(suspects), [1])
         self.assertIn("схожа аватарка", suspects[1]["reasons"])
 
+    def test_scan_prefixes_come_from_banned_families(self):
+        self.assertEqual(similar.scan_prefixes(self.banned), ["test"])
+        self.assertEqual(similar.scan_prefixes([person(1, "maria_k")]), [])
+
     def test_safe_and_admins_are_never_suspects(self):
         members = [person(NEW + 100, "testzz23kazq", safe=True), person(NEW + 102, "testyy32kazq", admin=True)]
         self.assertEqual(similar.analyze(self.banned, members)["suspects"], {})
@@ -147,6 +151,26 @@ class PanelTest(unittest.TestCase):
         self.assertEqual((cfg["enabled"], cfg["dry_run"]), (False, True))  # файл не вмикає автобан
         self.assertEqual(self.post("/api/rules/import", format=features.RULES_FORMAT, rules=[".*"]).status_code, 400)
         self.assertEqual(self.post("/api/rules/import", rules=["x"]).status_code, 400)
+
+    def test_scan_searches_only_banned_prefixes(self):
+        asked = []
+
+        class Searching(FakeBridge):
+            def search_members(self, queries, progress, cancelled=lambda: False):
+                asked.extend(queries)
+                return [person(NEW + 9, "testzz23kazq")], True
+
+        self.assertEqual(self.post("/api/scan").status_code, 400)  # банліст порожній
+        middles = ["ab", "cd", "ef", "gh", "ij", "kl"]
+        store.save_banlist({i: person(i, f"test{middles[i]}{20 + i}kaz{'abcdef'[i]}") for i in range(6)})
+        appmod._bridge = Searching()
+        self.assertEqual(self.post("/api/scan").json["prefixes"], ["test"])
+        for _ in range(100):
+            if not appmod._state["loading"]:
+                break
+            time.sleep(0.02)
+        self.assertEqual(asked, ["test"])
+        self.assertIn(NEW + 9, [m["id"] for m in self.c.get("/api/members").json["members"]])
 
     def test_statistics(self):
         now = int(time.time())

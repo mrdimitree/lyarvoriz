@@ -27,7 +27,7 @@
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-size:13px; }
   th { color:var(--mut); font-weight:500; position:sticky; top:0; background:var(--card); }
   td.mono { font-family:ui-monospace,monospace; color:var(--mut); }
-  .av { width:32px; height:32px; border-radius:50%; object-fit:cover; display:inline-flex; align-items:center;
+  .av { width:40px; height:40px; border-radius:50%; object-fit:cover; display:inline-flex; align-items:center;
         justify-content:center; background:#333; color:#bbb; font-size:13px; cursor:pointer; vertical-align:middle; }
   .av.none { cursor:default; }
   #modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.8); align-items:center; justify-content:center; z-index:10; }
@@ -72,7 +72,7 @@
 <header>
   <div class="title"><b>Лярворіз</b> <span class="ver">v{{ version }}</span></div>
   <div class="chinfo"><span id="chan">…</span> · <a href="/setup">змінити</a><small id="meta"></small></div>
-  <nav><button class="tab on" data-tab="clean">Чистка</button><button class="tab" data-tab="banned">Забанені</button><button class="tab" data-tab="auto">Автобан</button><button class="tab" data-tab="stats">Статистика</button></nav>
+  <nav><button class="tab on" data-tab="clean">Чистка</button><button class="tab" data-tab="banned">Забанені</button><button class="tab" data-tab="auto">Автобан</button><button class="tab" data-tab="stats">Статистика</button><button class="tab" data-tab="settings">Налаштування</button></nav>
 </header>
 <div id="update" style="display:none">
   <span id="updtext"></span> <button id="updbtn" class="primary">Оновити</button>
@@ -98,7 +98,8 @@
     <label class="chk" id="onlySearchWrap" style="display:none"><input type="checkbox" id="onlySearch" checked>Лише результати пошуку (<span id="nsearch">0</span>)</label>
 
     <h2>Підказати шаблон</h2>
-    <div class="row"><button id="similar" class="primary" title="Вчиться на банлісті: будова ніків, аватарки, свіжий ID">Знайти схожих на забанених</button></div>
+    <div class="row"><button id="scan" class="primary" title="Шукає в Telegram лише початки ніків із банліста: набагато швидше за повне завантаження">Просканувати за банлістом</button></div>
+    <div class="row"><button id="similar" title="Вчиться на банлісті: будова ніків, аватарки, свіжий ID">Знайти схожих на забанених</button></div>
     <label class="chk" id="susWrap" style="display:none"><input type="checkbox" id="onlySus" checked>Лише підозрілі (<span id="nsus">0</span>)</label>
     <div id="simlist"></div>
     <div class="row"><button id="groups">Схожі ніки</button><button id="avgroups">Однакові аватарки</button></div>
@@ -158,6 +159,20 @@
     <div id="stdays" class="chart"></div>
     <h2>За якими правилами</h2>
     <table><tbody id="strules"></tbody></table>
+  </section>
+</main>
+<main id="tab-settings" style="display:none">
+  <section style="grid-column:1/-1">
+    <h2>Кеш фото</h2>
+    <label>Тека для кешу (порожньо — стандартна)</label>
+    <div class="toolbar">
+      <input type="text" id="setdir" placeholder="D:\Cache" style="width:420px">
+      <button id="setpick">Обрати…</button><button id="setsave" class="primary">Зберегти</button>
+    </div>
+    <div class="hint" id="setinfo"></div>
+    <label class="chk"><input type="checkbox" id="setclean">Видаляти фото з кешу, щойно акаунт забанено</label>
+    <div class="hint">Фото важать мало. Якщо видаляти, на вкладці «Забанені» вони довантажуватимуться заново.</div>
+    <div class="row"><button id="setclear">Очистити кеш фото</button></div>
   </section>
 </main>
 <main id="tab-auto" style="display:none">
@@ -220,6 +235,47 @@ function matcher() {
   };
 }
 
+// чіткі фото лише для рядків на екрані: мутна мініатюра замінюється, коли довантажиться справжня
+const sharp = new Set(), noPhoto = new Set();
+let wanted = [], loadingAv = 0, avPauseUntil = 0, avFails = 0;
+function showSharp(id) {
+  document.querySelectorAll(`[data-av="${id}"]`).forEach(el => {
+    if (el.tagName === 'IMG') { el.src = '/api/avatar/' + id; return; }
+    const img = Object.assign(document.createElement('img'), { className: 'av', src: '/api/avatar/' + id });
+    img.dataset.av = id; img.onclick = el.onclick; el.replaceWith(img);
+  });
+}
+function pumpAvatars() {
+  if (Date.now() < avPauseUntil) return;
+  while (loadingAv < 2 && wanted.length) {
+    const id = wanted.shift();
+    if (sharp.has(id) || noPhoto.has(id)) continue;
+    loadingAv++;
+    const probe = new Image();
+    probe.onload = () => { loadingAv--; avFails = 0; sharp.add(id); showSharp(id); pumpAvatars(); };
+    probe.onerror = () => {
+      loadingAv--; noPhoto.add(id);
+      if (++avFails >= 5) { avFails = 0; avPauseUntil = Date.now() + 60000; setTimeout(pumpAvatars, 61000); }  // схоже на ліміт
+      pumpAvatars();
+    };
+    probe.src = '/api/avatar/' + id;
+  }
+}
+const seen = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    const id = e.target.dataset.av;
+    if (e.isIntersecting) { if (!sharp.has(id) && !wanted.includes(id)) wanted.push(id); }
+    else wanted = wanted.filter(x => x !== id);  // прокрутили далі: не витрачаємо запит
+  }
+  clearTimeout(seen.timer); seen.timer = setTimeout(pumpAvatars, 250);
+});
+function sharpen(body) {
+  body.querySelectorAll('[data-av]').forEach(el => {
+    if (sharp.has(el.dataset.av)) { if (el.tagName === 'IMG') el.src = '/api/avatar/' + el.dataset.av; else showSharp(el.dataset.av); }
+    else seen.observe(el);
+  });
+}
+
 function apply() {
   const f = matcher();
   found = members.filter(f);
@@ -239,6 +295,7 @@ function apply() {
       ? 'Нічого не знайдено за цими фільтрами. Якщо ви щойно забанили, збіги зникли зі списку.'
       : 'Список порожній: натисніть «Завантажити всіх» або «Шукати в Telegram».'}</td></tr>`;
   }
+  sharpen($('rows'));
   $('rows').querySelectorAll('[data-safe]').forEach(b => b.onclick = async () => {
     const m = members.find(x => x.id === +b.dataset.safe);
     const r = await j('/api/safe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m.id, safe: !m.safe }) });
@@ -246,7 +303,7 @@ function apply() {
     m.safe = !m.safe; if (m.safe) selected.delete(m.id); apply();
   });
   $('rows').querySelectorAll('[data-av]').forEach(a => a.onclick = () => {
-    $('modalimg').src = '/api/avatar/' + a.dataset.av; $('modal').style.display = 'flex';
+    $('modalimg').src = '/api/avatar/' + a.dataset.av + '?big=1'; $('modal').style.display = 'flex';
   });
   $('onlySearchWrap').style.display = searchIds.size ? '' : 'none';
   $('nsearch').textContent = searchIds.size;
@@ -348,14 +405,24 @@ $('avgroups').onclick = () => {
   $('grouplist').querySelectorAll('.grp').forEach(el => el.onclick = () => { setThumb(top[+el.dataset.t][0]); apply(); });
 };
 
-async function loadMembers() {
+let membersPending = null;
+function loadMembers() {
+  return membersPending ||= readMembers().finally(() => { membersPending = null; });
+}
+async function readMembers() {
   members = (await j('/api/members')).members;
   dupCounts = new Map();
   for (const m of members) if (m.thumb) dupCounts.set(m.thumb, (dupCounts.get(m.thumb) || 0) + 1);
 }
 
-async function refreshState() {
+// одночасно не більше одного запиту стану: накопичені запити займають з'єднання й блокують кнопки
+let statePending = null;
+function refreshState() {
+  return statePending ||= readState().finally(() => { statePending = null; });
+}
+async function readState() {
   const s = await j('/api/state');
+  if (!s.loading) for (const id of ['cancelload', 'stopsearch', 'blstop']) { const b = $(id); if (b) { b.disabled = false; b.textContent = 'Зупинити'; } }
   $('chan').textContent = s.channel ? `${s.channel.title} · ${s.channel.count}` : (s.error || '');
   $('stopsearch').style.display = s.loading ? '' : 'none';
   $('cancelload').style.display = s.loading ? '' : 'none';
@@ -367,8 +434,12 @@ async function refreshState() {
   return s;
 }
 
-$('cancelload').onclick = () => j('/api/load/cancel', { method: 'POST' });
-$('stopsearch').onclick = () => j('/api/load/cancel', { method: 'POST' });
+function stopLoading() {
+  for (const id of ['cancelload', 'stopsearch', 'blstop']) { $(id).disabled = true; $(id).textContent = 'Зупиняю…'; }
+  j('/api/load/cancel', { method: 'POST' });
+}
+$('cancelload').onclick = stopLoading;
+$('stopsearch').onclick = stopLoading;
 
 // літеральний початок регулярки: «^lik[a-z]{2}\d+» -> «lik»; Telegram шукає саме за початком слова
 function literalPrefix(p) {
@@ -414,14 +485,20 @@ $('recent').onclick = async () => {
 };
 $('reload').onclick = async () => {
   await j('/api/load', { method: 'POST' });
-  const t = setInterval(async () => { const s = await refreshState(); if (!s.loading) { clearInterval(t); await loadMembers(); apply(); } }, 1500);
+  let shownAt = Date.now() - 7000;  // перші знайдені покажемо за кілька секунд
+  const t = setInterval(async () => {
+    const s = await refreshState();
+    if (!s.loading) clearInterval(t);
+    if (!s.loading || Date.now() - shownAt > 10000) { shownAt = Date.now(); await loadMembers(); apply(); }
+  }, 1500);
 };
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === b));
   if (b.dataset.tab === 'banned') loadBanned();
   if (b.dataset.tab === 'stats') loadStats();
-  for (const name of ['clean', 'banned', 'auto', 'stats']) $('tab-' + name).style.display = name === b.dataset.tab ? '' : 'none';
+  if (b.dataset.tab === 'settings') loadSettings();
+  for (const name of ['clean', 'banned', 'auto', 'stats', 'settings']) $('tab-' + name).style.display = name === b.dataset.tab ? '' : 'none';
 });
 
 (async () => { await refreshState(); await loadMembers(); apply(); pollJob(); })();
@@ -485,10 +562,14 @@ function renderBanned() {
   const list = blFiltered();
   $('bltotal').textContent = banned.length; $('blsel').textContent = blSelected.size; $('blunban').disabled = !blSelected.size;
   $('blrows').innerHTML = list.slice(0, 500).map(m => `<tr title="ID ${m.id}"><td><input type="checkbox" data-bl="${m.id}" ${blSelected.has(m.id) ? 'checked' : ''}></td>
-    <td>${m.thumb ? `<img class="av" src="${m.thumb}">` : '<span class="av none">?</span>'}</td>
+    <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">📷</span>`) : '<span class="av none">?</span>'}</td>
     <td>${m.username ? '@' + esc(m.username) : '—'}</td><td>${esc((m.first + ' ' + m.last).trim())}</td>
     <td style="color:var(--mut)">${m.banned_ts ? new Date(m.banned_ts * 1000).toLocaleString('uk-UA') : ''}</td></tr>`).join('')
     || '<tr><td style="color:var(--mut);padding:18px">Порожньо. Натисніть «Завантажити банліст каналу».</td></tr>';
+  $('blrows').querySelectorAll('[data-av]').forEach(a => a.onclick = () => {
+    $('modalimg').src = '/api/avatar/' + a.dataset.av + '?big=1'; $('modal').style.display = 'flex';
+  });
+  sharpen($('blrows'));
   $('blrows').querySelectorAll('[data-bl]').forEach(c => c.onchange = () => { c.checked ? blSelected.add(+c.dataset.bl) : blSelected.delete(+c.dataset.bl); renderBanned(); });
 }
 async function loadBanned() {
@@ -511,7 +592,7 @@ $('blload').onclick = async () => {
     if (!s.loading) { clearInterval(t); $('blload').disabled = false; loadBanned(); }
   }, 1200);
 };
-$('blstop').onclick = () => post('/api/load/cancel');
+$('blstop').onclick = stopLoading;
 async function unban(body, question) {
   if (!confirm(question)) return;
   const r = await post('/api/unban', body);
@@ -549,6 +630,47 @@ $('similar').onclick = async () => {
     alert(`Додано правил: ${a.added}`); abLoad(true);
   };
   apply();
+};
+
+// ---------- налаштування ----------
+function showSettings(s) {
+  $('setdir').value = s.avatar_dir; $('setclean').checked = s.clean_on_ban;
+  $('setinfo').textContent = `Зараз: ${s.folder} · фото: ${s.count} · ${(s.bytes / 1048576).toFixed(1)} МБ`;
+}
+async function loadSettings() { showSettings(await j('/api/settings')); }
+async function saveSettings(body) {
+  const r = await post('/api/settings', body);
+  if (!r.ok) { alert(r.error); return loadSettings(); }
+  showSettings(r);
+}
+$('setsave').onclick = () => saveSettings({ avatar_dir: $('setdir').value });
+$('setclean').onchange = () => saveSettings({ clean_on_ban: $('setclean').checked });
+$('setpick').onclick = async () => {
+  const r = await post('/api/settings/pick-folder');
+  if (!r.ok) return alert(r.error);
+  if (r.folder) { $('setdir').value = r.folder; saveSettings({ avatar_dir: r.folder }); }
+};
+$('setclear').onclick = async () => {
+  if (!confirm('Видалити всі фото з кешу?')) return;
+  const r = await post('/api/settings/clear-cache');
+  showSettings(r); sharp.clear(); noPhoto.clear();
+};
+
+// ---------- скан за банлістом: шукаємо лише знайомі початки ніків і одразу оцінюємо знайдене ----------
+$('scan').onclick = async () => {
+  const r = await post('/api/scan');
+  if (!r.ok) return alert(r.error);
+  $('simlist').innerHTML = `<div class="hint">Сканую за початками: ${esc(r.prefixes.join(', '))}</div>`;
+  const t = setInterval(async () => {
+    const s = await refreshState();
+    $('stopsearch').style.display = s.loading ? '' : 'none';
+    if (s.loading) return;
+    clearInterval(t);
+    await loadMembers();
+    searchIds = new Set(); $('grouplist').innerHTML = '';
+    if (s.load_error) return apply();
+    $('similar').onclick();  // залишає в таблиці тільки підозрілих
+  }, 1500);
 };
 
 // ---------- правила ----------

@@ -29,7 +29,7 @@ class SearchBridge(FakeBridge):
     def recent_members(self, progress, cancelled=lambda: False):
         return self.fetch_members(progress)[0][-2:], False
 
-    def avatar(self, uid, access_hash):
+    def avatar(self, uid, access_hash, big=False):
         self.avatar_calls = getattr(self, "avatar_calls", 0) + 1
         return b"\xff\xd8fakejpeg"
 
@@ -44,6 +44,8 @@ def wait_loading(c):
 
 class SearchTest(unittest.TestCase):
     def setUp(self):
+        import shutil
+        shutil.rmtree(os.path.join(config.DATA_DIR, "avatars"), ignore_errors=True)
         self.fake = SearchBridge()
         appmod._bridge = self.fake
         appmod._state.update(members=[], loaded_ts=0, complete=True, loading=False, load_error=None, search_ids=[])
@@ -81,6 +83,13 @@ class SearchTest(unittest.TestCase):
             r = self.c.get("/api/avatar/1")
             self.assertEqual((r.status_code, r.mimetype), (200, "image/jpeg"))
         self.assertEqual(self.fake.avatar_calls, 1)
+
+    def test_big_photo_cached_separately(self):
+        self.c.post("/api/search", json={"queries": ["spam"]})
+        wait_loading(self.c)
+        for url in ("/api/avatar/1", "/api/avatar/1?big=1", "/api/avatar/1?big=1"):
+            self.assertEqual(self.c.get(url).status_code, 200)
+        self.assertEqual(self.fake.avatar_calls, 2)
 
     def test_avatar_404_when_user_has_no_photo(self):
         self.c.post("/api/search", json={"queries": ["bad"]})

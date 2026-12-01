@@ -65,6 +65,20 @@ def learn_patterns(banned):
     return sorted(patterns.items(), key=lambda kv: -kv[1])
 
 
+def scan_prefixes(banned):
+    """З чого починаються ніки забанених родин: лише ці префікси й треба шукати в Telegram."""
+    found = []
+    for pattern, count in learn_patterns(banned):
+        literal = re.match(r"\^([a-z0-9_]*)", pattern).group(1)
+        if len(literal) >= 2:
+            found.append(literal)
+    keep = []
+    for prefix in sorted(set(found), key=len):
+        if not any(prefix.startswith(shorter) for shorter in keep):  # «li» уже охоплює «lik»
+            keep.append(prefix)
+    return keep
+
+
 def avatar_hash(thumb):
     """64-бітний dHash мініатюри (data:URL) або None."""
     if not thumb or "," not in thumb:

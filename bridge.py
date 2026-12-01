@@ -9,6 +9,8 @@ from telethon import TelegramClient, errors, functions, types, utils
 import config
 from discover import discover
 
+FAST_PACE, SLOW_PACE = 0.2, 2.0  # пауза між запитами списку, секунд
+
 
 class TelegramBridge:
     def __init__(self):
@@ -19,6 +21,8 @@ class TelegramBridge:
         self._entity = None
         self.flood_until = 0.0  # коли закінчиться поточне очікування FloodWait (для панелі)
         self.list_total = 0  # скільки всього забанених, за даними Telegram
+        self.partial = {}  # уже знайдені під час завантаження: панель показує їх одразу
+        self.pace = FAST_PACE
 
     def _run(self, coro, timeout=None):
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout)
@@ -98,12 +102,19 @@ class TelegramBridge:
         async def go():
             ent = await self._channel()
 
+            stats = {"requests": 0, "floods": 0, "waited": 0}
+            started = time.time()
+
             async def page(filt, offset):
                 while True:
                     try:
+                        stats["requests"] += 1
                         return await self.client(functions.channels.GetParticipantsRequest(
                             channel=ent, filter=filt, offset=offset, limit=200, hash=0))
                     except errors.FloodWaitError as e:
+                        self.pace = min(self.pace * 2, SLOW_PACE)  # надалі повільніше
+                        stats["floods"] += 1
+                        stats["waited"] += e.seconds
                         self.flood_until = time.time() + e.seconds + 1  # панель покаже, що ми чекаємо
                         print(f"[FloodWait] список: Telegram просить зачекати {e.seconds} с", flush=True)
                         await asyncio.sleep(e.seconds + 1)
@@ -153,8 +164,16 @@ class TelegramBridge:
                 if banned and not q:
                     total = max(total, res.count)
                     self.list_total = total
-                return rows(res, admin_ids)
+                got = rows(res, admin_ids)
+                if not banned:
+                    self.partial.update({m["id"]: m for m in got})
+                return got
 
+            async def pace(_):
+                await asyncio.sleep(self.pace)
+
+            if not banned and not recent:
+                self.partial = {}
             # чорний список гортається підряд, тож префікси потрібні лише якщо Telegram обірве сторінки
             options = {"max_pages": 500, "enough": lambda n: bool(total) and n >= total} if banned else {}
 
@@ -168,7 +187,8 @@ class TelegramBridge:
                     complete = False
                     break
                 base = len(by_id)
-                members, ok = await discover(request, lambda n: progress(base + n), cancelled, root=root, **options)
+                members, ok = await discover(request, lambda n: progress(base + n), cancelled, root=root,
+                                             sleep=pace, **options)
                 complete = complete and ok
                 for m in members:
                     by_id.setdefault(m["id"], m)
@@ -180,6 +200,8 @@ class TelegramBridge:
                     if len(got) < 200:
                         break
             progress(len(by_id))
+            print(f"Список: {len(by_id)} за {time.time() - started:.0f} с, запитів {stats['requests']}, "
+                  f"лімітів {stats['floods']} ({stats['waited']} с), пауза {self.pace:.1f} с", flush=True)
             return list(by_id.values()), complete
         return self._run(go())
 
@@ -200,11 +222,11 @@ class TelegramBridge:
         self.list_total = 0
         return self._enumerate([""], progress, cancelled, with_bots=False, banned=True)
 
-    def avatar(self, uid, access_hash):
-        """Малий аватар (JPEG-байти) або None."""
+    def avatar(self, uid, access_hash, big=False):
+        """Фото профілю (JPEG-байти) або None: мале 160px чи велике."""
         async def go():
             return await self.client.download_profile_photo(
-                types.InputPeerUser(uid, access_hash), file=bytes, download_big=False) or None
+                types.InputPeerUser(uid, access_hash), file=bytes, download_big=big) or None
         return self._run(go())
 
     def ban(self, uid, access_hash, kick=False):

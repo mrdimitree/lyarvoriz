@@ -7,8 +7,10 @@ import time
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file
 
 import autoban
+import cache
 import config
 import features
+import similar
 import store
 import updater
 import wizard
@@ -24,6 +26,7 @@ _state = {"members": [], "loaded_ts": 0, "complete": True, "loading": False, "lo
 _job = {"running": False, "total": 0, "done": 0, "ok": 0, "errors": [], "action": "", "stop": False,
         "floods": 0, "delay": 0.0, "pause_until": 0}
 _lock = threading.Lock()
+_banned_while_loading = set()  # свіжий список із Telegram головний; прибираємо лише забанених під час нього
 
 
 @app.context_processor
@@ -86,13 +89,32 @@ def index():
     return render_template("index.html")
 
 
+CHANNEL_INFO_TTL = 300
+_channel = {"key": None, "info": None, "error": None, "ts": 0.0}
+_channel_lock = threading.Lock()
+
+
+def channel_info():
+    """Назва й кількість підписників. Панель питає стан щосекунди, а в Telegram ходимо рідко й ніколи
+    під час завантаження чи бану: інакше запити накопичуються, гальмують роботу й блокують кнопки."""
+    key = (id(_bridge), config.CHANNEL)
+    if _channel["key"] != key:
+        _channel.update(key=None, info=None, error=None, ts=0.0)
+    stale = time.time() - _channel["ts"] > (CHANNEL_INFO_TTL if _channel["info"] else 15)
+    if stale and not is_busy() and _channel_lock.acquire(blocking=False):
+        try:
+            info, error = bridge().channel_info(), None
+        except Exception as e:
+            info, error = _channel["info"], str(e)
+        finally:
+            _channel_lock.release()
+        _channel.update(key=(id(_bridge), config.CHANNEL), info=info, error=error, ts=time.time())
+    return _channel["info"], _channel["error"]
+
+
 @app.route("/api/state")
 def api_state():
-    try:
-        info = bridge().channel_info()
-        error = None
-    except Exception as e:
-        info, error = None, str(e)
+    info, error = channel_info()
     return jsonify(channel=info, error=error, members=len(_state["members"]),
                    loaded_ts=_state["loaded_ts"], complete=_state["complete"], loading=_state["loading"],
                    load_count=_state["load_count"], load_error=_state["load_error"], search_ids=_state["search_ids"],
@@ -101,9 +123,19 @@ def api_state():
                    waiting=max(0, int(getattr(_bridge, "flood_until", 0) - time.time())))
 
 
+def current_members():
+    """Під час завантаження — уже знайдені, щоб не чекати кінця."""
+    partial = getattr(_bridge, "partial", None) if _state["loading"] else None
+    if not partial:
+        return _state["members"]
+    merged = {m["id"]: m for m in _state["members"]}
+    merged.update(dict(partial))
+    return [m for uid, m in merged.items() if uid not in _banned_while_loading]
+
+
 def members_view():
     whitelist = set(autoban.load_config()["whitelist"])
-    return [dict(m, safe=autoban.is_safe(m, whitelist)) for m in _state["members"]]
+    return [dict(m, safe=autoban.is_safe(m, whitelist)) for m in current_members()]
 
 
 def public(member):
@@ -121,11 +153,13 @@ def api_load():
         if _state["loading"]:
             return jsonify(ok=False, error="Вже завантажується"), 409
         _state.update(loading=True, load_count=0, load_error=None, cancel=False)
+        _banned_while_loading.clear()
 
     def work():
         try:
             members, complete = bridge().fetch_members(
                 lambda n: _state.update(load_count=n), lambda: _state["cancel"])
+            members = [m for m in members if m["id"] not in _banned_while_loading]
             store.save_members(members, complete)
             _state.update(members=members, loaded_ts=int(time.time()), complete=complete)
         except Exception as e:
@@ -149,6 +183,22 @@ def api_search():
     queries = queries[:20]
     if not queries and not recent:
         return jsonify(ok=False, error="Немає шаблонів для пошуку"), 400
+    return start_search(queries, recent)
+
+
+@app.route("/api/scan", methods=["POST"])
+def api_scan():
+    """Пошук лише за початками ніків із банліста, без обходу всього каналу."""
+    banned = list(store.load_banlist().values())
+    if not banned:
+        return jsonify(ok=False, error="Спершу завантажте банліст (вкладка «Забанені»)"), 400
+    prefixes = similar.scan_prefixes(banned)[:40]
+    if not prefixes:
+        return jsonify(ok=False, error="У банлісті немає груп ніків однакової будови: шукати нема за чим"), 400
+    return start_search(prefixes, False, prefixes=prefixes)
+
+
+def start_search(queries, recent, **reply):
     with _lock:
         if _state["loading"]:
             return jsonify(ok=False, error="Вже завантажується"), 409
@@ -174,25 +224,31 @@ def api_search():
             _state["loading"] = False
 
     threading.Thread(target=work, daemon=True).start()
-    return jsonify(ok=True)
+    return jsonify(ok=True, **reply)
+
+
+_avatar_slots = threading.Semaphore(2)  # фото тягнуться з Telegram не більше ніж по два одночасно
 
 
 @app.route("/api/avatar/<int:uid>")
 def api_avatar(uid):
-    """Повнорозмірний (малий) аватар за кліком; кешується на диску."""
-    folder = os.path.join(config.DATA_DIR, "avatars")  # за ID користувача, спільні для каналів
-    path = os.path.join(folder, f"{uid}.jpg")
+    """Справжнє фото замість розмитої мініатюри; кешується на диску."""
+    big = request.args.get("big") == "1"
+    path = cache.path(uid, big)  # за ID користувача, спільні для каналів
     if not os.path.exists(path):
-        m = next((m for m in _state["members"] if m["id"] == uid), None)
+        m = next((m for m in current_members() if m["id"] == uid), None) or store.load_banlist().get(uid)
         if not m or not m.get("has_photo"):
             abort(404)
         try:
-            data = bridge().avatar(uid, m["access_hash"])
-        except Exception:
+            with _avatar_slots:
+                data = bridge().avatar(uid, m["access_hash"], big=True) if big else bridge().avatar(uid, m["access_hash"])
+        except Exception as e:
+            if type(e).__name__ == "FloodWaitError":
+                abort(429)  # панель зробить паузу
             abort(502)
         if not data:
             abort(404)
-        os.makedirs(folder, exist_ok=True)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(data)
     return send_file(path, mimetype="image/jpeg", max_age=86400)
@@ -220,6 +276,8 @@ def apply_result(mode, member, banlist):
     elif mode == "ban":
         banlist[member["id"]] = member
         autoban.remember_thumb(member)
+        if config.load_settings().get("clean_on_ban"):
+            cache.forget(member["id"])
 
 
 def start_job(mode, targets):
@@ -257,6 +315,8 @@ def start_job(mode, targets):
                             _job["delay"] = delay
                     _job["ok"] += 1
                     removed.add(m["id"])
+                    if mode != "unban":
+                        _banned_while_loading.add(m["id"])
                     apply_result(mode, m, banlist)
                     store.log_action(m["id"], m["username"], mode, True)
                 except Exception as e:
@@ -273,6 +333,7 @@ def start_job(mode, targets):
                     pause(config.BATCH_PAUSE)
         finally:
             flush()
+            _channel["ts"] = 0.0  # кількість підписників змінилася
             _job["running"] = False
 
     threading.Thread(target=work, daemon=True).start()
@@ -352,11 +413,49 @@ def api_banlist_load():
 @app.route("/api/safe", methods=["POST"])
 def api_safe():
     body = request.get_json(silent=True) or {}
-    member = next((m for m in _state["members"] if m["id"] == body.get("id")), None)
+    member = next((m for m in current_members() if m["id"] == body.get("id")), None)
     if not member:
         return jsonify(ok=False, error="Немає такого підписника"), 404
     autoban.set_safe(member, bool(body.get("safe", True)))
     return jsonify(ok=True)
+
+
+def settings_view():
+    return {"avatar_dir": config.load_settings().get("avatar_dir") or "", "folder": cache.folder(),
+            "clean_on_ban": bool(config.load_settings().get("clean_on_ban")), **cache.stats()}
+
+
+@app.route("/api/settings")
+def api_settings():
+    return jsonify(settings_view())
+
+
+@app.route("/api/settings", methods=["POST"])
+def api_settings_save():
+    body = request.get_json(silent=True) or {}
+    if "avatar_dir" in body:
+        error = cache.set_folder(str(body["avatar_dir"]))
+        if error:
+            return jsonify(ok=False, error=error), 400
+    if "clean_on_ban" in body:
+        config.save_settings(clean_on_ban=bool(body["clean_on_ban"]))
+    return jsonify(ok=True, **settings_view())
+
+
+@app.route("/api/settings/pick-folder", methods=["POST"])
+def api_pick_folder():
+    """Системний вибір теки (є лише у вікні застосунку)."""
+    try:
+        import webview
+        chosen = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+    except Exception:
+        return jsonify(ok=False, error="Вікно вибору недоступне: впишіть шлях вручну"), 400
+    return jsonify(ok=True, folder=chosen[0] if chosen else "")
+
+
+@app.route("/api/settings/clear-cache", methods=["POST"])
+def api_clear_cache():
+    return jsonify(ok=True, removed=cache.clear(), **settings_view())
 
 
 @app.route("/api/queue")
@@ -398,6 +497,8 @@ def api_actions():
 
 
 def _drop_member(uid):
+    if config.load_settings().get("clean_on_ban"):
+        cache.forget(uid)
     _state["members"] = [m for m in _state["members"] if m["id"] != uid]
     store.save_members(_state["members"], _state["complete"])
 

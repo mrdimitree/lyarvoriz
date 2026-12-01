@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from discover import ALPHABET, discover  # noqa: E402
+from discover import ALPHABET, children, discover  # noqa: E402
 
 
 def make_members(n, seed=1):
@@ -93,6 +93,19 @@ class BanlistPagingTest(unittest.TestCase):
         fake, got, complete = run(members, max_pages=500, enough=lambda n: n >= 1500)
         self.assertEqual((len(got), complete), (1500, True))
         self.assertLessEqual(fake.requests, full.requests)
+
+
+class SmartOrderTest(unittest.TestCase):
+    def test_latin_prefix_not_continued_with_cyrillic(self):
+        self.assertTrue(all(not ("а" <= c <= "я") for c in children("li")))
+        self.assertTrue(all("а" <= c <= "я" or c in "єіїґё" for c in children("ол")))
+        self.assertIn("а", children(""))
+
+    def test_fewer_requests_same_people(self):
+        members = make_members(3000)
+        fake, got, complete = run(members)
+        self.assertEqual((len(got), complete), (3000, True))
+        self.assertLess(fake.requests, 900)
 
 
 if __name__ == "__main__":
