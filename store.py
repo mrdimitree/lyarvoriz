@@ -60,9 +60,9 @@ def load_queue():
     return _read("queue.json", None)
 
 
-def save_queue(mode, targets):
+def save_queue(mode, targets, **extra):
     if targets:
-        _write("queue.json", {"mode": mode, "targets": targets})
+        _write("queue.json", {"mode": mode, "targets": targets, **extra})
     elif os.path.exists(_path("queue.json")):
         os.remove(_path("queue.json"))
 
@@ -78,7 +78,8 @@ def banned_ids():
     """Хто зараз забанений за журналом (останньою успішною дією був бан)."""
     conn = _db()
     state = {}
-    for uid, action in conn.execute("SELECT uid, action FROM actions WHERE ok=1 ORDER BY rowid"):
+    # лише дії над каналом: дублі в чаті (chat_ban тощо) не мають перекривати бан у каналі
+    for uid, action in conn.execute("SELECT uid, action FROM actions WHERE ok=1 AND action IN ('ban','kick','unban') ORDER BY rowid"):
         state[uid] = action
     conn.close()
     return {u for u, a in state.items() if a == "ban"}

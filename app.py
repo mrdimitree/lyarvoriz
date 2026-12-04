@@ -20,11 +20,24 @@ from version import VERSION
 app = Flask(__name__, template_folder=os.path.join(
     getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "templates"))
 
+_RESOURCES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+@app.route("/favicon.svg")
+def favicon_svg():
+    return send_file(os.path.join(_RESOURCES, "assets", "icon.svg"), mimetype="image/svg+xml", max_age=86400)
+
+
+@app.route("/favicon.ico")
+def favicon_ico():
+    return send_file(os.path.join(_RESOURCES, "assets", "icon.ico"), mimetype="image/x-icon", max_age=86400)
+
+
 _bridge = None
 _state = {"members": [], "loaded_ts": 0, "complete": True, "loading": False, "load_count": 0,
           "load_error": None, "cancel": False, "search_ids": []}
 _job = {"running": False, "total": 0, "done": 0, "ok": 0, "errors": [], "action": "", "stop": False,
-        "floods": 0, "delay": 0.0, "pause_until": 0}
+        "floods": 0, "delay": 0.0, "pause_until": 0, "chat_ok": 0, "chat_errors": [], "chat": ""}
 _lock = threading.Lock()
 _banned_while_loading = set()  # свіжий список із Telegram головний; прибираємо лише забанених під час нього
 
@@ -118,7 +131,7 @@ def api_state():
     return jsonify(channel=info, error=error, members=len(_state["members"]),
                    loaded_ts=_state["loaded_ts"], complete=_state["complete"], loading=_state["loading"],
                    load_count=_state["load_count"], load_error=_state["load_error"], search_ids=_state["search_ids"],
-                   ban_delay=config.BAN_DELAY,
+                   ban_delay=config.BAN_DELAY, mirror_chat=(config.channel_chat() or {}).get("title"),
                    list_total=getattr(_bridge, "list_total", 0),
                    waiting=max(0, int(getattr(_bridge, "flood_until", 0) - time.time())))
 
@@ -280,14 +293,25 @@ def apply_result(mode, member, banlist):
             cache.forget(member["id"])
 
 
-def start_job(mode, targets):
-    """-> текст помилки або None. Черга зберігається на диск, тож її можна продовжити після перезапуску."""
+def mirror_chat():
+    return config.channel_chat()
+
+
+def start_job(mode, targets, mirror=False, channel_op=True):
+    """-> текст помилки або None. Черга зберігається на диск, тож її можна продовжити після перезапуску.
+    mirror — те саме ще й у чаті каналу; channel_op=False — лише в чаті (повторити банліст)."""
+    chat = mirror_chat() if mirror else None
+    if mirror and not chat:
+        return "Чат для дублювання не обрано (вкладка «Налаштування»)"
     with _lock:
         if _job["running"]:
             return "Попередня операція ще триває"
         _job.update(running=True, total=len(targets), done=0, ok=0, errors=[], action=mode, stop=False,
-                    floods=0, delay=config.BAN_DELAY, pause_until=0)
-    store.save_queue(mode, targets)
+                    floods=0, delay=config.BAN_DELAY, pause_until=0, chat_ok=0, chat_errors=[],
+                    chat=chat["title"] if chat else "")
+    extra = {"mirror": mirror, "channel_op": channel_op}
+    store.save_queue(mode, targets, **extra)
+    batch = max(config.BATCH_SIZE // 2, 1) if chat else config.BATCH_SIZE  # в чат іде вдвічі більше запитів
 
     def work():
         removed, left = set(), list(targets)
@@ -299,36 +323,57 @@ def start_job(mode, targets):
                 _state["members"] = [x for x in _state["members"] if x["id"] not in removed]
                 store.save_members(_state["members"], _state["complete"])
             store.save_banlist(banlist)
-            store.save_queue(mode, left)
+            store.save_queue(mode, left, **extra)
+
+        def slow_down(waited):
+            nonlocal delay
+            if waited:  # Telegram притиснув ліміт: далі повільніше, щоб не повторювати
+                _job["floods"] += 1
+                delay = min(delay * 1.5, 6.0)
+                _job["delay"] = delay
 
         try:
             while left and not _job["stop"]:
                 m = left[0]
-                try:
-                    if mode == "unban":
-                        bridge().unban(m["id"], m["access_hash"])
-                    else:
-                        waited = bridge().ban(m["id"], m["access_hash"], kick=(mode == "kick"))
-                        if waited:  # Telegram притиснув ліміт: далі повільніше, щоб не повторювати
-                            _job["floods"] += 1
-                            delay = min(delay * 1.5, 6.0)
-                            _job["delay"] = delay
-                    _job["ok"] += 1
-                    removed.add(m["id"])
-                    if mode != "unban":
-                        _banned_while_loading.add(m["id"])
-                    apply_result(mode, m, banlist)
-                    store.log_action(m["id"], m["username"], mode, True)
-                except Exception as e:
-                    err = f"{type(e).__name__}: {e}"
-                    _job["errors"].append({"id": m["id"], "username": m["username"], "error": err})
-                    store.log_action(m["id"], m["username"], mode, False, err)
+                done_in_channel = False
+                if channel_op:
+                    try:
+                        if mode == "unban":
+                            bridge().unban(m["id"], m["access_hash"])
+                        else:
+                            slow_down(bridge().ban(m["id"], m["access_hash"], kick=(mode == "kick")))
+                        _job["ok"] += 1
+                        done_in_channel = True
+                        removed.add(m["id"])
+                        if mode != "unban":
+                            _banned_while_loading.add(m["id"])
+                        apply_result(mode, m, banlist)
+                        store.log_action(m["id"], m["username"], mode, True)
+                    except Exception as e:
+                        err = f"{type(e).__name__}: {e}"
+                        _job["errors"].append({"id": m["id"], "username": m["username"], "error": err})
+                        store.log_action(m["id"], m["username"], mode, False, err)
+                if chat and (done_in_channel or not channel_op):
+                    time.sleep(delay)
+                    try:  # збій у чаті не скасовує зроблене в каналі
+                        if mode == "unban":
+                            bridge().unban(m["id"], m["access_hash"], chat_id=chat["id"])
+                        else:
+                            slow_down(bridge().ban(m["id"], m["access_hash"], kick=(mode == "kick"), chat_id=chat["id"]))
+                        _job["chat_ok"] += 1
+                        if not channel_op:
+                            _job["ok"] += 1
+                        store.log_action(m["id"], m["username"], "chat_" + mode, True, chat["title"])
+                    except Exception as e:
+                        err = f"{type(e).__name__}: {e}"
+                        _job["chat_errors"].append({"id": m["id"], "username": m["username"], "error": err})
+                        store.log_action(m["id"], m["username"], "chat_" + mode, False, f"{chat['title']}: {err}")
                 left.pop(0)
                 _job["done"] += 1
                 if _job["done"] % 10 == 0:
                     flush()
                 time.sleep(delay)
-                if left and _job["done"] % config.BATCH_SIZE == 0:
+                if left and _job["done"] % batch == 0:
                     flush()
                     pause(config.BATCH_PAUSE)
         finally:
@@ -340,12 +385,12 @@ def start_job(mode, targets):
     return None
 
 
-def begin(mode, targets):
+def begin(mode, targets, mirror=False, channel_op=True):
     if not targets:
         return jsonify(ok=False, error="Нікого обрано (адмінів і винятки банити не можна)"), 400
     if len(targets) > config.MAX_BAN_PER_JOB:
         return jsonify(ok=False, error=f"За раз не більше {config.MAX_BAN_PER_JOB}"), 400
-    error = start_job(mode, targets)
+    error = start_job(mode, targets, mirror=bool(mirror), channel_op=channel_op)
     if error:
         return jsonify(ok=False, error=error), 409
     return jsonify(ok=True, total=len(targets))
@@ -359,7 +404,8 @@ def api_ban():
         return jsonify(ok=False, error="Невідомий режим"), 400
     ids = set(body.get("ids") or [])
     return begin(mode, [{k: v for k, v in m.items() if k != "safe"}
-                        for m in members_view() if m["id"] in ids and not m["admin"] and not m["safe"]])
+                        for m in members_view() if m["id"] in ids and not m["admin"] and not m["safe"]],
+                 mirror=body.get("mirror"))
 
 
 @app.route("/api/unban", methods=["POST"])
@@ -372,7 +418,7 @@ def api_unban():
         ids = list(dict.fromkeys(uid for uid in reversed(order) if uid in banlist))[:max(int(body["last"]), 0)]
     else:
         ids = body.get("ids") or []
-    return begin("unban", [banlist[i] for i in ids if i in banlist])
+    return begin("unban", [banlist[i] for i in ids if i in banlist], mirror=body.get("mirror"))
 
 
 @app.route("/api/banlist")
@@ -458,6 +504,45 @@ def api_clear_cache():
     return jsonify(ok=True, removed=cache.clear(), **settings_view())
 
 
+_chat_cache = {"key": None, "linked": None, "options": None, "ts": 0.0}
+
+
+@app.route("/api/chat")
+def api_chat():
+    """Обраний чат і варіанти (з Telegram, лише на вкладці налаштувань і не під час роботи)."""
+    key = (id(_bridge), config.CHANNEL)
+    if (_chat_cache["key"] != key or time.time() - _chat_cache["ts"] > 300) and not is_busy():
+        try:
+            _chat_cache.update(key=key, linked=bridge().linked_chat(), options=bridge().admin_chats(), ts=time.time())
+        except Exception as e:
+            return jsonify(chat=config.channel_chat(), linked=None, options=[], error=f"{type(e).__name__}: {e}")
+    options = _chat_cache["options"] if _chat_cache["key"] == key else []
+    return jsonify(chat=config.channel_chat(), linked=_chat_cache["linked"] if _chat_cache["key"] == key else None,
+                   options=options or [])
+
+
+@app.route("/api/chat", methods=["POST"])
+def api_chat_save():
+    body = request.get_json(silent=True) or {}
+    if body.get("id") in (None, ""):
+        config.set_channel_chat(None)
+        return jsonify(ok=True)
+    options = {c["id"]: c for c in (_chat_cache["options"] or [])}
+    chat = options.get(body["id"]) or ((_chat_cache["linked"] or {}).get("id") == body["id"] and _chat_cache["linked"])
+    if not chat:
+        return jsonify(ok=False, error="Оберіть чат зі списку (де ви адмін із правом банити)"), 400
+    config.set_channel_chat({"id": chat["id"], "title": chat["title"]})
+    return jsonify(ok=True)
+
+
+@app.route("/api/chat/sync", methods=["POST"])
+def api_chat_sync():
+    """Повторити в чаті всіх, хто вже в банлісті каналу."""
+    if not config.channel_chat():
+        return jsonify(ok=False, error="Чат для дублювання не обрано"), 400
+    return begin("ban", list(store.load_banlist().values()), mirror=True, channel_op=False)
+
+
 @app.route("/api/queue")
 def api_queue():
     queue = None if _job["running"] else store.load_queue()
@@ -467,7 +552,9 @@ def api_queue():
 @app.route("/api/queue/resume", methods=["POST"])
 def api_queue_resume():
     queue = store.load_queue()
-    return begin(queue["mode"], queue["targets"]) if queue else (jsonify(ok=False, error="Черга порожня"), 400)
+    if not queue:
+        return jsonify(ok=False, error="Черга порожня"), 400
+    return begin(queue["mode"], queue["targets"], mirror=queue.get("mirror"), channel_op=queue.get("channel_op", True))
 
 
 @app.route("/api/queue/clear", methods=["POST"])
@@ -503,7 +590,7 @@ def _drop_member(uid):
     store.save_members(_state["members"], _state["complete"])
 
 
-auto = autoban.AutoBan(bridge, lambda: is_busy() or not configured(), _drop_member)
+auto = autoban.AutoBan(bridge, lambda: is_busy() or not configured(), _drop_member, mirror_chat)
 
 
 def on_channel_changed():

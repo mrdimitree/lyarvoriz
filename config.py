@@ -48,6 +48,20 @@ def save_settings(**changes):
     apply_settings()
 
 
+def channel_chat():
+    """Чат, у який дублюються бани цього каналу: {"id", "title"} або None."""
+    return (load_settings().get("chats") or {}).get(str(CHANNEL))
+
+
+def set_channel_chat(chat):
+    chats = dict(load_settings().get("chats") or {})
+    if chat:
+        chats[str(CHANNEL)] = {"id": int(chat["id"]), "title": str(chat["title"])}
+    else:
+        chats.pop(str(CHANNEL), None)
+    save_settings(chats=chats)
+
+
 def apply_settings():
     """Оновлює API_ID/API_HASH/CHANNEL і шляхи даних обраного каналу."""
     global API_ID, API_HASH, CHANNEL, CHANNEL_DIR, MEMBERS_CACHE, DB_PATH

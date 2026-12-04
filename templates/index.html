@@ -3,77 +3,108 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="alternate icon" href="/favicon.ico">
 <title>Лярворіз</title>
 <style>
-  :root { --bg:#111; --card:#1b1b1b; --line:#2c2c2c; --fg:#eee; --mut:#999; --red:#e5484d; --acc:#3b82f6; }
+  /* графітова нейтральна гама, один акцент для головної дії, червоний лише для бану; сітка 4 px;
+     розміри тексту 12 / 14 / 20, ваги 400 і 500 */
+  :root { --bg:#121212; --card:#181818; --raised:#202020; --line:rgba(255,255,255,.08); --fg:#ececec;
+          --mut:#a0a0a0; --faint:#6e6e6e; --red:#dc2626; --acc:#2563eb; --ease:cubic-bezier(.2,.7,.2,1); }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px system-ui,sans-serif; }
-  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
-  header b { font-size:16px; } header span { color:var(--mut); }
-  main { display:grid; grid-template-columns:340px 1fr; gap:14px; padding:14px; max-width:1300px; margin:0 auto; }
-  @media (max-width:900px) { main { grid-template-columns:1fr; } }
-  section { background:var(--card); border-radius:10px; padding:14px; }
-  h2 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
-  label { display:block; color:var(--mut); font-size:12px; margin:10px 0 4px; }
-  textarea, input[type=text], select { width:100%; background:#101010; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
-  textarea { min-height:70px; resize:vertical; font-family:ui-monospace,monospace; }
-  .chk { display:flex; align-items:center; gap:6px; margin:6px 0; color:var(--fg); font-size:13px; }
-  button { background:#2a2a2a; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; font:inherit; }
-  button.red { background:var(--red); border:0; color:#fff; font-weight:600; width:100%; padding:11px; margin-top:12px; }
-  button:disabled { opacity:.45; cursor:default; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .stat { font-size:13px; color:var(--mut); margin-top:8px; } .stat b { color:var(--fg); }
+  body { margin:0; background:var(--bg); color:var(--fg); font:400 14px/1.4 system-ui,"Segoe UI",sans-serif; }
+  a { color:var(--fg); text-decoration:underline; text-decoration-color:var(--faint); text-underline-offset:3px; }
+  a:hover { text-decoration-color:var(--fg); }
+  :focus-visible { outline:2px solid rgba(255,255,255,.5); outline-offset:2px; }
+
+  header { display:flex; gap:24px; align-items:center; flex-wrap:wrap; padding:12px 24px; }
+  .title { font-weight:500; } .ver { color:var(--faint); font-size:12px; font-weight:400; margin-left:4px; }
+  .chinfo { color:var(--mut); margin-bottom:12px; } .title { margin-bottom:12px; } .chinfo small { display:block; color:var(--faint); font-size:12px; }
+  header { background:var(--card); padding-bottom:0; }
+  .tabbar { background:var(--card); border-bottom:1px solid var(--line); padding:0 24px; }
+  .tabs { display:flex; gap:4px; max-width:1392px; margin:0 auto; }
+  .tab { background:transparent; border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; color:var(--mut);
+    padding:8px 16px; margin-bottom:-1px; position:relative; }
+  .tab:hover:not(.on) { color:var(--fg); background:rgba(255,255,255,.04); }
+  .tab.on { background:var(--bg); color:var(--fg); font-weight:500; border-color:var(--line); padding-bottom:9px; }
+  .tab.on::before { content:""; position:absolute; left:8px; right:8px; top:-1px; height:2px; border-radius:0 0 2px 2px; background:var(--fg); }
+
+  main { display:grid; grid-template-columns:340px 1fr; gap:16px; padding:16px 24px; max-width:1440px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; padding:16px; } }
+  section { background:var(--card); border-radius:12px; padding:16px; }
+  h2 { margin:24px 0 8px; font-size:12px; font-weight:500; color:var(--mut); }
+  section h2:first-child { margin-top:0; }
+  label { display:block; color:var(--mut); font-size:12px; margin:12px 0 4px; }
+  label.chk { display:flex; align-items:center; gap:8px; margin:8px 0; color:var(--fg); font-size:14px; cursor:pointer; }
+  label.chk.big { font-size:14px; margin-bottom:12px; }
+  textarea, input[type=text], select { width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line);
+    border-radius:8px; padding:8px 12px; font:inherit; }
+  textarea { min-height:72px; resize:vertical; font-family:ui-monospace,"Cascadia Mono",monospace; font-size:12px; }
+
+  button, a.btn { background:var(--raised); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px;
+    cursor:pointer; font:inherit; text-decoration:none; transition:background-color .12s var(--ease), color .12s var(--ease); }
+  button:hover:not(:disabled), a.btn:hover { background:#2a2a2a; }
+  button:active:not(:disabled) { transform:scale(.98); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.primary:hover:not(:disabled) { background:#1d4fd0; }
+  button.red { background:var(--red); border-color:var(--red); color:#fff; font-weight:500; padding:8px 16px; }
+  button.red:hover:not(:disabled) { background:#b91c1c; }
+  button.quiet { background:transparent; color:var(--mut); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .stack { display:grid; gap:8px; margin-top:8px; }
+  .stack button { text-align:left; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .toolbar select { width:auto; min-width:240px; } .grow { flex:1; }
+  .stat { font-size:12px; color:var(--mut); } .stat b { color:var(--fg); font-weight:500; font-size:14px; }
+  .toolbar .stat { margin-right:8px; }
+  .hint { font-size:12px; color:var(--faint); margin-top:8px; line-height:1.4; }
+
   table { width:100%; border-collapse:collapse; }
-  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-size:13px; }
-  th { color:var(--mut); font-weight:500; position:sticky; top:0; background:var(--card); }
-  td.mono { font-family:ui-monospace,monospace; color:var(--mut); }
-  .av { width:40px; height:40px; border-radius:50%; object-fit:cover; display:inline-flex; align-items:center;
-        justify-content:center; background:#333; color:#bbb; font-size:13px; cursor:pointer; vertical-align:middle; }
-  .av.none { cursor:default; }
+  td, th { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:middle; }
+  td.mono { font-family:ui-monospace,monospace; font-size:12px; color:var(--mut); }
+  td.meta { color:var(--mut); font-size:12px; white-space:nowrap; }
+  tr:hover td { background:rgba(255,255,255,.02); }
+  .scroll { max-height:68vh; overflow:auto; }
+  .av { width:40px; height:40px; border-radius:50%; object-fit:cover; display:inline-flex; align-items:center; justify-content:center;
+    background:var(--raised); color:var(--mut); font-size:14px; cursor:pointer; vertical-align:middle; }
+  .av.none { cursor:default; } .av svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.5; }
   #modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.8); align-items:center; justify-content:center; z-index:10; }
   #modal img { max-width:80vw; max-height:80vh; border-radius:12px; }
-  .grp { padding:5px 7px; border-radius:6px; cursor:pointer; font-size:12px; line-height:1.35; border:1px solid transparent; }
-  .grp:hover { background:#262626; border-color:var(--line); }
-  .grp code { color:#9ecbff; word-break:break-all; } .grp small { color:var(--mut); display:block; }
-  .hint { font-size:12px; color:var(--mut); margin-top:6px; line-height:1.35; }
-  .tag { font-size:11px; padding:1px 6px; border-radius:6px; background:#333; margin-right:4px; }
-  .tag.d { background:#4a1d1d; } .tag.b { background:#3a2f12; } .tag.a { background:#12364a; }
-  .scroll { max-height:62vh; overflow:auto; }
-  .bar { height:8px; background:#2a2a2a; border-radius:6px; overflow:hidden; margin-top:8px; }
-  .bar i { display:block; height:100%; background:var(--acc); width:0; }
-  .err { color:#ff8a8a; font-size:12px; } .log { font-size:12px; color:var(--mut); max-height:140px; overflow:auto; margin-top:8px; }
-  header { display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
-  .title b { font-size:16px; } .ver { color:var(--mut); font-size:11px; }
-  .chinfo small { display:block; color:var(--mut); font-size:12px; } a { color:#9ecbff; }
-  nav { margin-left:auto; display:flex; gap:6px; } .tab.on { background:var(--acc); border-color:var(--acc); }
-  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
-  section h2 { margin-top:18px; } section h2:first-child { margin-top:0; }
-  section > .row { margin-top:6px; }
-  label.chk { cursor:pointer; } label.chk.big { font-size:15px; margin-bottom:12px; }
-  details { margin-top:16px; border-top:1px solid var(--line); padding-top:10px; }
-  summary { cursor:pointer; color:var(--mut); } #nfilters { color:#9ecbff; }
-  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
-  .toolbar .stat { margin:0 6px 0 0; } .toolbar select { width:auto; } .grow { flex:1; }
-  .toolbar button.red { width:auto; margin:0; padding:9px 18px; }
-  #update { padding:8px 16px; background:#16263f; display:flex; gap:12px; align-items:center; }
-  .strip { padding:8px 16px; background:#3a2f12; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .wide { max-width:1300px; margin:0 auto; padding:0 14px; }
-  .cards { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
-  .card { background:#101010; border:1px solid var(--line); border-radius:8px; padding:10px 14px; min-width:130px; }
-  .card b { font-size:22px; display:block; } .card span { color:var(--mut); font-size:12px; }
-  .chart { display:flex; gap:6px; align-items:flex-end; height:140px; margin-bottom:6px; }
-  .chart div { flex:1; text-align:center; font-size:11px; color:var(--mut); display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
-  .chart i { display:block; background:var(--acc); border-radius:4px 4px 0 0; }
-  a.btn { background:#2a2a2a; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; text-decoration:none; }
-  td button { padding:2px 8px; font-size:12px; } .tag.s { background:#14432a; } .tag.sc { background:#5a2323; }
+
+  .tag { font-size:12px; color:var(--mut); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-right:4px; }
+  .dots { display:inline-flex; gap:4px; margin-right:8px; vertical-align:middle; }
+  .dots i { width:8px; height:8px; border-radius:50%; background:var(--faint); opacity:.5; }
+  .dots i.on { background:var(--fg); opacity:1; }
+  .safebtn { opacity:0; padding:4px 8px; font-size:12px; background:transparent; color:var(--mut); }
+  tr:hover .safebtn, .safebtn:focus-visible { opacity:1; }
+  .grp { padding:8px; border-radius:8px; cursor:pointer; font-size:12px; line-height:1.4; border:1px solid transparent; }
+  .grp:hover { background:var(--raised); border-color:var(--line); }
+  .grp code { color:var(--fg); font-family:ui-monospace,monospace; word-break:break-all; }
+  .grp small { color:var(--faint); display:block; }
+
+  details { margin-top:24px; border-top:1px solid var(--line); padding-top:12px; }
+  summary { cursor:pointer; color:var(--mut); font-size:12px; font-weight:500; } #nfilters { color:var(--fg); }
+  .bar { height:8px; background:var(--raised); border-radius:4px; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; background:var(--acc); width:0; transition:width .2s var(--ease); }
+  .err { color:#f87171; font-size:12px; } .log { font-size:12px; color:var(--mut); max-height:144px; overflow:auto; margin-top:8px; }
+  #update, .strip { padding:8px 24px; background:var(--raised); border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .wide { max-width:1440px; margin:0 auto; padding:0 24px; }
+  .cards { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:24px; }
+  .card { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px 16px; min-width:144px; }
+  .card b { font-size:20px; font-weight:500; display:block; font-variant-numeric:tabular-nums; } .card span { color:var(--mut); font-size:12px; }
+  .chart { display:flex; gap:8px; align-items:flex-end; height:144px; margin-bottom:8px; }
+  .chart div { flex:1; text-align:center; font-size:12px; color:var(--faint); display:flex; flex-direction:column; justify-content:flex-end; height:100%; font-variant-numeric:tabular-nums; }
+  .chart i { display:block; background:var(--acc); border-radius:4px 4px 0 0; margin-top:4px; }
+  .hide { display:none !important; }
 </style>
 </head>
 <body>
 <header>
   <div class="title"><b>Лярворіз</b> <span class="ver">v{{ version }}</span></div>
   <div class="chinfo"><span id="chan">…</span> · <a href="/setup">змінити</a><small id="meta"></small></div>
-  <nav><button class="tab on" data-tab="clean">Чистка</button><button class="tab" data-tab="banned">Забанені</button><button class="tab" data-tab="auto">Автобан</button><button class="tab" data-tab="stats">Статистика</button><button class="tab" data-tab="settings">Налаштування</button></nav>
 </header>
+<div class="tabbar"><nav class="tabs" role="tablist" aria-label="Розділи"><button class="tab on" role="tab" id="tabbtn-clean" data-tab="clean" aria-controls="tab-clean" aria-selected="true" tabindex="0">Чистка</button><button class="tab" role="tab" id="tabbtn-banned" data-tab="banned" aria-controls="tab-banned" aria-selected="false" tabindex="-1">Забанені</button><button class="tab" role="tab" id="tabbtn-auto" data-tab="auto" aria-controls="tab-auto" aria-selected="false" tabindex="-1">Автобан</button><button class="tab" role="tab" id="tabbtn-stats" data-tab="stats" aria-controls="tab-stats" aria-selected="false" tabindex="-1">Статистика</button><button class="tab" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">Налаштування</button></nav></div>
 <div id="update" style="display:none">
   <span id="updtext"></span> <button id="updbtn" class="primary">Оновити</button>
 </div>
@@ -85,31 +116,33 @@
       <div class="log" id="errs"></div>
     </div>
 </div>
-<main id="tab-clean">
+<main id="tab-clean" role="tabpanel" aria-labelledby="tabbtn-clean">
   <section>
-    <h2>1. Список</h2>
+    <h2>Список</h2>
     <div class="row"><button id="reload" class="primary">Завантажити всіх</button><button id="recent">Останні 200</button>
       <button id="cancelload" style="display:none">Зупинити</button></div>
 
-    <h2>2. Кого шукати</h2>
+    <h2>Пошук</h2>
     <textarea id="inc" placeholder="частина ніка або імені, по одній у рядку"></textarea>
     <div class="row"><button id="search" title="Пошук на боці Telegram, без завантаження всіх. Знаходить за початком слова: shop знайде shop_bot, але не myshop.">Шукати в Telegram</button>
       <button id="stopsearch" style="display:none">Зупинити</button></div>
     <label class="chk" id="onlySearchWrap" style="display:none"><input type="checkbox" id="onlySearch" checked>Лише результати пошуку (<span id="nsearch">0</span>)</label>
 
-    <h2>Підказати шаблон</h2>
-    <div class="row"><button id="scan" class="primary" title="Шукає в Telegram лише початки ніків із банліста: набагато швидше за повне завантаження">Просканувати за банлістом</button></div>
-    <div class="row"><button id="similar" title="Вчиться на банлісті: будова ніків, аватарки, свіжий ID">Знайти схожих на забанених</button></div>
+    <h2>Підказки</h2>
+    <div class="stack">
+      <button id="scan" title="Шукає в Telegram лише початки ніків із банліста: набагато швидше за повне завантаження">Просканувати за банлістом</button>
+      <button id="similar" title="Вчиться на банлісті: будова ніків, аватарки, свіжий ID">Знайти схожих на забанених</button>
+    </div>
     <label class="chk" id="susWrap" style="display:none"><input type="checkbox" id="onlySus" checked>Лише підозрілі (<span id="nsus">0</span>)</label>
     <div id="simlist"></div>
-    <div class="row"><button id="groups">Схожі ніки</button><button id="avgroups">Однакові аватарки</button></div>
+    <div class="row"><button id="groups" class="quiet">Схожі ніки</button><button id="avgroups" class="quiet">Однакові аватарки</button></div>
     <div id="thumbchip"></div>
     <div id="grouplist"></div>
 
     <details id="more">
       <summary>Додаткові фільтри <span id="nfilters"></span></summary>
       <label>Виключити, якщо містить</label>
-      <textarea id="exc" style="min-height:44px"></textarea>
+      <textarea id="exc" style="min-height:48px"></textarea>
       <label>Де шукати</label>
       <select id="scope"><option value="both" selected>Нік і ім'я</option><option value="username">Лише @нік</option><option value="name">Лише ім'я</option></select>
       <div class="checks">
@@ -129,13 +162,14 @@
       <button id="selAll">Обрати всіх</button><button id="selNone">Зняти</button>
       <span class="grow"></span>
       <select id="mode"><option value="ban">Бан назавжди</option><option value="kick">Кік (зможуть повернутися)</option></select>
+      <label class="chk mirror" style="display:none"><input type="checkbox" id="mirrorBan"><span class="mirrorname">Дублювати в чат</span></label>
       <button class="red" id="go" disabled>Забанити</button>
     </div>
     <div class="hint" id="shown"></div>
     <div class="scroll"><table><tbody id="rows"></tbody></table></div>
   </section>
 </main>
-<main id="tab-banned" style="display:none">
+<main id="tab-banned" role="tabpanel" aria-labelledby="tabbtn-banned" style="display:none">
   <section style="grid-column:1/-1">
     <div class="toolbar">
       <button id="blload" class="primary">Завантажити банліст каналу</button>
@@ -143,6 +177,7 @@
       <input type="text" id="blq" placeholder="пошук за ніком чи імʼям" style="width:220px">
       <div class="stat">Усього <b id="bltotal">0</b> · обрано <b id="blsel">0</b></div>
       <button id="blall">Обрати всіх</button><button id="blnone">Зняти</button>
+      <label class="chk mirror" style="display:none"><input type="checkbox" id="mirrorUnban"><span class="mirrorname">Дублювати в чат</span></label>
       <button id="blunban" disabled>Розбанити обраних</button>
       <span class="grow"></span>
       <input type="text" id="undon" value="10" style="width:64px" inputmode="numeric">
@@ -152,7 +187,7 @@
     <div class="scroll"><table><tbody id="blrows"></tbody></table></div>
   </section>
 </main>
-<main id="tab-stats" style="display:none">
+<main id="tab-stats" role="tabpanel" aria-labelledby="tabbtn-stats" style="display:none">
   <section style="grid-column:1/-1">
     <div id="sttop" class="cards"></div>
     <h2>Забанено за днями (14 днів)</h2>
@@ -161,13 +196,21 @@
     <table><tbody id="strules"></tbody></table>
   </section>
 </main>
-<main id="tab-settings" style="display:none">
+<main id="tab-settings" role="tabpanel" aria-labelledby="tabbtn-settings" style="display:none">
   <section style="grid-column:1/-1">
+    <h2>Чат для дублювання банів</h2>
+    <div class="hint">Один чат на канал. Бани й розбани можна дублювати в нього галочкою «Дублювати в чат». Потрібні права адміна з правом банити.</div>
+    <div class="toolbar">
+      <select id="chatsel" style="width:340px"></select>
+      <button id="chatsave">Зберегти</button><button id="chatclear">Прибрати</button>
+    </div>
+    <div class="hint" id="chatinfo"></div>
+    <div class="row"><button id="chatsync">Повторити наявний банліст у чаті</button></div>
     <h2>Кеш фото</h2>
     <label>Тека для кешу (порожньо — стандартна)</label>
     <div class="toolbar">
       <input type="text" id="setdir" placeholder="D:\Cache" style="width:420px">
-      <button id="setpick">Обрати…</button><button id="setsave" class="primary">Зберегти</button>
+      <button id="setpick">Обрати…</button><button id="setsave">Зберегти</button>
     </div>
     <div class="hint" id="setinfo"></div>
     <label class="chk"><input type="checkbox" id="setclean">Видаляти фото з кешу, щойно акаунт забанено</label>
@@ -175,9 +218,10 @@
     <div class="row"><button id="setclear">Очистити кеш фото</button></div>
   </section>
 </main>
-<main id="tab-auto" style="display:none">
+<main id="tab-auto" role="tabpanel" aria-labelledby="tabbtn-auto" style="display:none">
   <section style="grid-column:1/-1">
     <label class="chk big"><input type="checkbox" id="abOn">Перевіряти нових підписників (поки застосунок відкритий)</label>
+    <label class="chk mirror" style="display:none"><input type="checkbox" id="abMirror"><span class="mirrorname">Дублювати бани в чат</span></label>
     <div class="toolbar">
       <select id="abMode"><option value="dry">Лише показувати, кого забанив би</option><option value="ban">Банити</option></select>
       <button id="abSave" class="primary">Зберегти</button>
@@ -186,11 +230,11 @@
     <details>
       <summary>Правила й обмеження</summary>
       <label>Регулярки по ніку, по одній у рядку</label>
-      <textarea id="abRules" style="min-height:130px"></textarea>
+      <textarea id="abRules" style="min-height:128px"></textarea>
       <label class="chk"><input type="checkbox" id="abFresh">Тільки свіжі акаунти (ID понад 7,5 млрд)</label>
       <label class="chk"><input type="checkbox" id="abAva">Також за аватаркою, яку мали 3+ забанені</label>
       <label>Ніколи не чіпати (@нік або ID)</label>
-      <textarea id="abWhite" style="min-height:44px"></textarea>
+      <textarea id="abWhite" style="min-height:48px"></textarea>
       <label>Не більше банів на годину</label>
       <input type="text" id="abCap">
       <div class="row"><a class="btn" id="rexport" href="/api/rules/export" download="lyarvoriz-rules.json">Експорт правил</a>
@@ -204,7 +248,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const SHOW_LIMIT = 500;
-let sus = null, banned = [], blSelected = new Set(), members = [], found = [], selected = new Set(), searchIds = new Set(), thumbSel = '', dupCounts = new Map();
+let mirrorTitle = undefined, sus = null, banned = [], blSelected = new Set(), members = [], found = [], selected = new Set(), searchIds = new Set(), thumbSel = '', dupCounts = new Map();
 
 async function j(url, opts) { return (await fetch(url, opts)).json(); }
 
@@ -276,6 +320,15 @@ function sharpen(body) {
   });
 }
 
+const ICON_CAMERA = '<svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>';
+const STATUS = { Online: 'онлайн', Offline: 'офлайн', Recently: 'нещодавно', LastWeek: 'цього тижня', LastMonth: 'цього місяця', Empty: 'давно' };
+const statusText = s => STATUS[String(s || '').replace('UserStatus', '')] || '';
+// бал підозрілості: 1-3 крапки, причини в підказці
+function dotsHtml(s) {
+  const n = s.score >= 6 ? 3 : s.score >= 4 ? 2 : 1;
+  return `<span class="dots" title="${esc(s.reasons.join(', '))}">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+}
+
 function apply() {
   const f = matcher();
   found = members.filter(f);
@@ -284,14 +337,14 @@ function apply() {
   $('shown').textContent = found.length > SHOW_LIMIT ? `Показано ${SHOW_LIMIT} з ${found.length}; «Обрати всіх» бере всіх знайдених.` : '';
   $('rows').innerHTML = found.slice(0, SHOW_LIMIT).map(m => `<tr title="ID ${m.id}">
     <td><input type="checkbox" data-id="${m.id}" ${selected.has(m.id) ? 'checked' : ''} ${m.admin || m.safe ? 'disabled' : ''}></td>
-    <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">📷</span>`)
+    <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">${ICON_CAMERA}</span>`)
          : `<span class="av none">${esc(((m.first || m.username || '?')[0] || '?').toUpperCase())}</span>`}</td>
-    <td>${m.username ? '@' + esc(m.username) : '<span style="color:var(--mut)">—</span>'}</td>
+    <td>${m.username ? '@' + esc(m.username) : '<span class="meta">—</span>'}</td>
     <td>${esc((m.first + ' ' + m.last).trim())}</td>
-    <td>${m.deleted ? '<span class="tag d">видалений</span>' : ''}${m.bot ? '<span class="tag b">бот</span>' : ''}${m.admin ? '<span class="tag a">адмін</span>' : ''}<span style="color:var(--mut)">${esc(m.status.replace('UserStatus', ''))}</span>${m.safe ? ' <span class="tag s">виняток</span>' : ''}${sus && sus[m.id] ? ` <span class="tag sc" title="${esc(sus[m.id].reasons.join(', '))}">бал ${sus[m.id].score}: ${esc(sus[m.id].reasons.join(', '))}</span>` : ''}</td>
-    <td>${m.admin ? '' : `<button data-safe="${m.id}">${m.safe ? 'прибрати виняток' : 'не спам'}</button>`}</td></tr>`).join('');
+    <td class="meta">${sus && sus[m.id] ? dotsHtml(sus[m.id]) : ''}${m.deleted ? '<span class="tag">видалений</span>' : ''}${m.bot ? '<span class="tag">бот</span>' : ''}${m.admin ? '<span class="tag">адмін</span>' : ''}${m.safe ? '<span class="tag">виняток</span>' : ''}${esc(statusText(m.status))}</td>
+    <td>${m.admin ? '' : `<button class="safebtn" data-safe="${m.id}">${m.safe ? 'прибрати виняток' : 'не спам'}</button>`}</td></tr>`).join('');
   if (!found.length) {
-    $('rows').innerHTML = `<tr><td colspan="6" style="color:var(--mut);padding:18px">${members.length
+    $('rows').innerHTML = `<tr><td colspan="6" class="meta" style="padding:24px">${members.length
       ? 'Нічого не знайдено за цими фільтрами. Якщо ви щойно забанили, збіги зникли зі списку.'
       : 'Список порожній: натисніть «Завантажити всіх» або «Шукати в Telegram».'}</td></tr>`;
   }
@@ -331,7 +384,7 @@ $('go').onclick = async () => {
   const byId = new Map(members.map(m => [m.id, m]));
   const ex = [...selected].slice(0, 5).map(i => { const m = byId.get(i); return m.username ? '@' + m.username : (m.first || i); }).join(', ');
   if (!confirm(`${kick ? 'Кікнути' : 'Забанити'} ${selected.size} користувачів?\nНапр.: ${ex}…`)) return;
-  const r = await j('/api/ban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [...selected], mode: $('mode').value }) });
+  const r = await j('/api/ban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [...selected], mode: $('mode').value, mirror: $('mirrorBan').checked }) });
   if (!r.ok) alert(r.error); else pollJob();
 };
 $('modal').onclick = () => { $('modal').style.display = 'none'; $('modalimg').src = ''; };
@@ -344,10 +397,11 @@ async function pollJob() {
   $('stop').style.display = s.running ? '' : 'none';
   $('barfill').style.width = s.total ? (100 * s.done / s.total) + '%' : '0';
   $('jobtxt').textContent = s.total ? `${s.done} / ${s.total} · успішно ${s.ok}${s.running ? '' : ' · завершено'}` +
-    (s.waiting ? ` · ⏳ Telegram просить зачекати ${s.waiting} с, це його ліміт; робота продовжиться сама` : '') +
+    (s.waiting ? ` · Telegram просить зачекати ${s.waiting} с, це його ліміт; робота продовжиться сама` : '') +
+    (s.chat ? ` · у чаті «${esc(s.chat)}»: ${s.chat_ok}${s.chat_errors.length ? `, помилок ${s.chat_errors.length}` : ''}` : '') +
     (s.pause_until ? ` · пауза між порціями, продовжу о ${new Date(s.pause_until * 1000).toLocaleTimeString('uk-UA')}` : '') +
     (s.floods ? ` · лімітів було: ${s.floods}, пауза між банами тепер ${s.delay.toFixed(1)} с` : '') : '';
-  $('errs').innerHTML = s.errors.slice(-20).map(e => `<div class="err">${esc(e.username ? '@' + e.username : e.id)}: ${esc(e.error)}</div>`).join('');
+  $('errs').innerHTML = [...s.errors, ...(s.chat_errors || []).map(e => ({ ...e, error: 'чат: ' + e.error }))].slice(-20).map(e => `<div class="err">${esc(e.username ? '@' + e.username : e.id)}: ${esc(e.error)}</div>`).join('');
   if (s.running) setTimeout(pollJob, 1500); else if (s.total) { await loadMembers(); selected = new Set([...selected].filter(i => members.some(m => m.id === i))); $('grouplist').innerHTML = ''; apply(); refreshState(); loadBanned(); checkQueue(); }
 }
 
@@ -390,7 +444,7 @@ $('groups').onclick = () => {
 // однакові фото дають однакові мініатюри: групуємо за ними (спам-акаунти часто беруть одну картинку)
 function setThumb(t) {
   thumbSel = t;
-  $('thumbchip').innerHTML = t ? `<div class="hint">Фільтр за аватаркою: <img class="av" src="${t}"> <a href="#" id="clearthumb" style="color:#9ecbff">скинути</a></div>` : '';
+  $('thumbchip').innerHTML = t ? `<div class="hint">Фільтр за аватаркою: <img class="av" src="${t}"> <a href="#" id="clearthumb">скинути</a></div>` : '';
   if (t) $('clearthumb').onclick = e => { e.preventDefault(); setThumb(''); apply(); };
 }
 
@@ -400,7 +454,7 @@ $('avgroups').onclick = () => {
   for (const m of pool) g.set(m.thumb, (g.get(m.thumb) || 0) + 1);
   const top = [...g.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 20);
   $('grouplist').innerHTML = top.length ? '<div class="hint">Однакові аватарки (клік — показати лише їх):</div><div class="row">' +
-    top.map(([t, n], i) => `<div class="grp" data-t="${i}" style="text-align:center"><img class="av" style="width:44px;height:44px" src="${t}"><small>×${n}</small></div>`).join('') + '</div>'
+    top.map(([t, n], i) => `<div class="grp" data-t="${i}" style="text-align:center"><img class="av" style="width:48px;height:48px" src="${t}"><small>×${n}</small></div>`).join('') + '</div>'
     : '<div class="hint">Груп із 3+ однаковими аватарками не знайдено.</div>';
   $('grouplist').querySelectorAll('.grp').forEach(el => el.onclick = () => { setThumb(top[+el.dataset.t][0]); apply(); });
 };
@@ -420,8 +474,19 @@ let statePending = null;
 function refreshState() {
   return statePending ||= readState().finally(() => { statePending = null; });
 }
+const MIRROR_KEY = 'lyarvoriz-mirror';
+function remember(id) { try { return localStorage.getItem(MIRROR_KEY + id) === '1'; } catch (e) { return false; } }
+function keep(id, on) { try { localStorage.setItem(MIRROR_KEY + id, on ? '1' : '0'); } catch (e) { } }
+function showMirror(title) {
+  document.querySelectorAll('.mirror').forEach(el => {
+    el.style.display = title ? '' : 'none';
+    el.querySelector('.mirrorname').textContent = 'Дублювати в чат «' + (title || '') + '»';
+  });
+  for (const id of ['mirrorBan', 'mirrorUnban']) { if (!title) $(id).checked = false; }
+}
 async function readState() {
   const s = await j('/api/state');
+  if (s.mirror_chat !== mirrorTitle) { mirrorTitle = s.mirror_chat; showMirror(mirrorTitle); if (mirrorTitle) for (const id of ['mirrorBan', 'mirrorUnban', 'abMirror']) $(id).checked = remember(id); }
   if (!s.loading) for (const id of ['cancelload', 'stopsearch', 'blstop']) { const b = $(id); if (b) { b.disabled = false; b.textContent = 'Зупинити'; } }
   $('chan').textContent = s.channel ? `${s.channel.title} · ${s.channel.count}` : (s.error || '');
   $('stopsearch').style.display = s.loading ? '' : 'none';
@@ -493,13 +558,31 @@ $('reload').onclick = async () => {
   }, 1500);
 };
 
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === b));
-  if (b.dataset.tab === 'banned') loadBanned();
-  if (b.dataset.tab === 'stats') loadStats();
-  if (b.dataset.tab === 'settings') loadSettings();
-  for (const name of ['clean', 'banned', 'auto', 'stats', 'settings']) $('tab-' + name).style.display = name === b.dataset.tab ? '' : 'none';
+const TAB_NAMES = [...document.querySelectorAll('.tab')].map(t => t.dataset.tab);
+function selectTab(name, focus) {
+  if (!TAB_NAMES.includes(name)) name = 'clean';
+  for (const t of document.querySelectorAll('.tab')) {
+    const on = t.dataset.tab === name;
+    t.classList.toggle('on', on); t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1;
+    if (on && focus) t.focus();
+  }
+  for (const n of TAB_NAMES) $('tab-' + n).style.display = n === name ? '' : 'none';
+  if (name === 'banned') loadBanned();
+  if (name === 'stats') loadStats();
+  if (name === 'settings') loadSettings();
+  try { history.replaceState(null, '', '#' + name); } catch (e) { }
+}
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => selectTab(t.dataset.tab);
+  t.onkeydown = e => {  // стрілки між вкладками, Home і End
+    const i = TAB_NAMES.indexOf(t.dataset.tab);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TAB_NAMES.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault(); selectTab(TAB_NAMES[(next + TAB_NAMES.length) % TAB_NAMES.length], true);
+  };
 });
+// другий скрипт ще не виконався: вкладку з адреси вибираємо, коли завантажилося все
+window.addEventListener('load', () => selectTab(location.hash.slice(1)));
 
 (async () => { await refreshState(); await loadMembers(); apply(); pollJob(); })();
 </script>
@@ -510,7 +593,7 @@ async function abLoad(fill) {
   const c = s.config, st = s.status;
   if (fill) {
     $('abOn').checked = c.enabled; $('abMode').value = c.dry_run ? 'dry' : 'ban';
-    $('abRules').value = c.rules.join('\n'); $('abFresh').checked = c.min_id > 0; $('abAva').checked = c.banned_avatars;
+    $('abRules').value = c.rules.join('\n'); $('abFresh').checked = c.min_id > 0; $('abAva').checked = c.banned_avatars; $('abMirror').checked = c.mirror;
     $('abWhite').value = c.whitelist.join('\n'); $('abCap').value = c.max_per_hour;
     if (c.min_id > 0) abMinId = c.min_id;
   }
@@ -528,7 +611,7 @@ $('abSave').onclick = async () => {
   const lines = id => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
   const r = await j('/api/autoban', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     enabled: $('abOn').checked, dry_run: $('abMode').value === 'dry', rules: lines('abRules'),
-    min_id: $('abFresh').checked ? abMinId : 0, banned_avatars: $('abAva').checked,
+    min_id: $('abFresh').checked ? abMinId : 0, banned_avatars: $('abAva').checked, mirror: $('abMirror').checked,
     whitelist: lines('abWhite'), max_per_hour: parseInt($('abCap').value, 10) || 100 }) });
   if (!r.ok) { alert(r.error); return; }
   await abLoad(true);
@@ -562,10 +645,10 @@ function renderBanned() {
   const list = blFiltered();
   $('bltotal').textContent = banned.length; $('blsel').textContent = blSelected.size; $('blunban').disabled = !blSelected.size;
   $('blrows').innerHTML = list.slice(0, 500).map(m => `<tr title="ID ${m.id}"><td><input type="checkbox" data-bl="${m.id}" ${blSelected.has(m.id) ? 'checked' : ''}></td>
-    <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">📷</span>`) : '<span class="av none">?</span>'}</td>
+    <td>${m.has_photo ? (m.thumb ? `<img class="av" data-av="${m.id}" src="${m.thumb}">` : `<span class="av" data-av="${m.id}">${ICON_CAMERA}</span>`) : '<span class="av none">?</span>'}</td>
     <td>${m.username ? '@' + esc(m.username) : '—'}</td><td>${esc((m.first + ' ' + m.last).trim())}</td>
-    <td style="color:var(--mut)">${m.banned_ts ? new Date(m.banned_ts * 1000).toLocaleString('uk-UA') : ''}</td></tr>`).join('')
-    || '<tr><td style="color:var(--mut);padding:18px">Порожньо. Натисніть «Завантажити банліст каналу».</td></tr>';
+    <td class="meta">${m.banned_ts ? new Date(m.banned_ts * 1000).toLocaleString('uk-UA') : ''}</td></tr>`).join('')
+    || '<tr><td class="meta" style="padding:24px">Порожньо. Натисніть «Завантажити банліст каналу».</td></tr>';
   $('blrows').querySelectorAll('[data-av]').forEach(a => a.onclick = () => {
     $('modalimg').src = '/api/avatar/' + a.dataset.av + '?big=1'; $('modal').style.display = 'flex';
   });
@@ -595,10 +678,12 @@ $('blload').onclick = async () => {
 $('blstop').onclick = stopLoading;
 async function unban(body, question) {
   if (!confirm(question)) return;
-  const r = await post('/api/unban', body);
+  const r = await post('/api/unban', { ...body, mirror: $('mirrorUnban').checked });
   if (!r.ok) return alert(r.error);
   blSelected.clear(); pollJob();
 }
+$('mirrorBan').onchange = () => keep('mirrorBan', $('mirrorBan').checked);
+$('mirrorUnban').onchange = () => keep('mirrorUnban', $('mirrorUnban').checked);
 $('blunban').onclick = () => unban({ ids: [...blSelected] }, `Розбанити ${blSelected.size}?`);
 $('undo').onclick = () => { const n = parseInt($('undon').value, 10); if (n > 0) unban({ last: n }, `Скасувати останні ${n} банів?`); };
 
@@ -633,11 +718,35 @@ $('similar').onclick = async () => {
 };
 
 // ---------- налаштування ----------
+async function loadChat() {
+  const r = await j('/api/chat');
+  const sel = $('chatsel'), cur = r.chat && r.chat.id;
+  const rows = [...(r.options || [])];
+  if (r.linked && !rows.some(c => c.id === r.linked.id)) rows.unshift(r.linked);
+  sel.innerHTML = '<option value="">— не дублювати —</option>' + rows.map(c =>
+    `<option value="${c.id}" ${c.id === cur ? 'selected' : ''}>${esc(c.title)}${r.linked && r.linked.id === c.id ? ' (чат каналу)' : ''}</option>`).join('');
+  if (cur && !rows.some(c => c.id === cur)) sel.insertAdjacentHTML('beforeend', `<option value="${cur}" selected>${esc(r.chat.title)}</option>`);
+  $('chatinfo').textContent = r.error ? 'Не вдалося отримати список чатів: ' + r.error
+    : r.chat ? `Зараз: ${r.chat.title}` : (rows.length ? 'Чат не обрано.' : 'Чатів, де ви можете банити, не знайдено.');
+}
+$('chatsave').onclick = async () => {
+  const r = await post('/api/chat', { id: $('chatsel').value ? +$('chatsel').value : null });
+  if (!r.ok) alert(r.error);
+  await refreshState(); loadChat();
+};
+$('chatclear').onclick = async () => { await post('/api/chat', { id: null }); await refreshState(); loadChat(); };
+$('chatsync').onclick = async () => {
+  if (!confirm('Забанити в чаті всіх зі списку «Забанені»? Для великого списку це довго.')) return;
+  const r = await post('/api/chat/sync');
+  if (!r.ok) return alert(r.error);
+  pollJob();
+};
+
 function showSettings(s) {
   $('setdir').value = s.avatar_dir; $('setclean').checked = s.clean_on_ban;
   $('setinfo').textContent = `Зараз: ${s.folder} · фото: ${s.count} · ${(s.bytes / 1048576).toFixed(1)} МБ`;
 }
-async function loadSettings() { showSettings(await j('/api/settings')); }
+async function loadSettings() { showSettings(await j('/api/settings')); loadChat(); }
 async function saveSettings(body) {
   const r = await post('/api/settings', body);
   if (!r.ok) { alert(r.error); return loadSettings(); }
@@ -694,7 +803,7 @@ async function loadStats() {
     card(s.auto, 'з них автобаном') + card(s.unbans, 'розбанено') + card(s.errors, 'помилок');
   const max = Math.max(1, ...s.days.map(d => d.count));
   $('stdays').innerHTML = s.days.map(d => `<div>${d.count || ''}<i style="height:${Math.round(d.count / max * 100)}px"></i>${d.day}</div>`).join('');
-  $('strules').innerHTML = s.rules.map(r => `<tr><td class="mono">${esc(r.rule)}</td><td>${r.count}</td></tr>`).join('') || '<tr><td style="color:var(--mut)">Ще немає банів</td></tr>';
+  $('strules').innerHTML = s.rules.map(r => `<tr><td class="mono">${esc(r.rule)}</td><td>${r.count}</td></tr>`).join('') || '<tr><td class="meta">Ще немає банів</td></tr>';
 }
 loadBanned(); checkQueue();
 </script>

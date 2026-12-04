@@ -1,8 +1,11 @@
+<img src="assets/icon.svg" width="96" height="96" alt="Лярворіз">
+
 # Лярворіз
 
 Застосунок для Windows, який знаходить спам-акаунти серед підписників Telegram-каналу і банить їх.
 
-**[Завантажити Lyarvoriz.exe](https://github.com/mrdimitree/lyarvoriz/releases/latest/download/Lyarvoriz.exe)** ·
+**[Завантажити інсталятор](https://github.com/mrdimitree/lyarvoriz/releases/latest/download/Lyarvoriz-Setup.exe)** ·
+[портативний Lyarvoriz.exe](https://github.com/mrdimitree/lyarvoriz/releases/latest/download/Lyarvoriz.exe) ·
 [усі версії](https://github.com/mrdimitree/lyarvoriz/releases) ·
 [інструкція](ІНСТРУКЦІЯ.md)
 
@@ -21,7 +24,7 @@
 
 **Що вона робить з акаунтом:** переглядає список ваших чатів, щоб показати канали, де ви можете банити; отримує
 підписників обраного каналу; банить, кікає чи розбанює тих, кого обрали ви або правила увімкненого вами автобану.
-Усі виклики Telegram зібрані в [bridge.py](bridge.py). Коду, який читав би ваші листування чи надсилав повідомлення,
+Якщо ви обрали чат для дублювання, ті самі дії виконуються й у ньому. Усі виклики Telegram зібрані в [bridge.py](bridge.py). Коду, який читав би ваші листування чи надсилав повідомлення,
 там немає.
 
 **Що зберігає** (усе в `%APPDATA%\ChannelCleaner`): ваші `api_id` / `api_hash`, файл сесії `cleaner.session`
@@ -49,6 +52,10 @@ python -m venv venv
 venv\Scripts\pip install -r requirements.txt
 venv\Scripts\python desktop.py
 ```
+
+Інсталятор ставить програму в `%LOCALAPPDATA%\Programs\Lyarvoriz` для поточного користувача, без прав адміністратора
+(так вона може сама себе оновлювати). Під час видалення він питає, чи стирати дані: файл сесії дає повний доступ до акаунта.
+Його збирає Inno Setup зі сценарію `installer/lyarvoriz.iss`, у GitHub Actions разом з `.exe`, з тим самим свідоцтвом походження.
 
 Зібрати свій `.exe`:
 

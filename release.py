@@ -22,6 +22,7 @@ from version import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 KEY_PATH = os.environ.get("RELEASE_KEY") or os.path.join(os.path.expanduser("~"), ".lyarvoriz", "release_key.pem")
 ASSET = "Lyarvoriz.exe"  # GitHub викидає кирилицю з назв файлів релізу
+SETUP = "Lyarvoriz-Setup.exe"  # інсталятор; оновлення його не використовують
 OUT = os.path.join(ROOT, "dist", "release")
 PUBLIC_REPO = "mrdimitree/lyarvoriz"
 GH = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
@@ -62,19 +63,21 @@ def finalize(tag, version, notes, key_pem):
     """Бере .exe з чернетки, перевіряє, що його зібрав наш сценарій з цього тегу, підписує й публікує."""
     built = os.path.join(ROOT, "build", "from-github")
     shutil.rmtree(built, ignore_errors=True)
-    subprocess.check_call([GH, "release", "download", tag, "--repo", PUBLIC_REPO, "--pattern", ASSET, "--dir", built])
+    subprocess.check_call([GH, "release", "download", tag, "--repo", PUBLIC_REPO, "--pattern", "*.exe", "--dir", built])
     exe = os.path.join(built, ASSET)
-    subprocess.check_call([GH, "attestation", "verify", exe, "--repo", PUBLIC_REPO,
-                           "--signer-workflow", f"{PUBLIC_REPO}/.github/workflows/release.yml",
-                           "--source-ref", f"refs/tags/{tag}",
-                           "--source-digest", run("git", "rev-parse", tag + "^{commit}")])
+    for name in (ASSET, SETUP):
+        subprocess.check_call([GH, "attestation", "verify", os.path.join(built, name), "--repo", PUBLIC_REPO,
+                               "--signer-workflow", f"{PUBLIC_REPO}/.github/workflows/release.yml",
+                               "--source-ref", f"refs/tags/{tag}",
+                               "--source-digest", run("git", "rev-parse", tag + "^{commit}")])
     write_release(exe, version, notes, OUT, key_pem)
     subprocess.check_call([GH, "release", "upload", tag, os.path.join(OUT, "release.json"),
                            os.path.join(OUT, "release.json.sig"), "--repo", PUBLIC_REPO, "--clobber"])
     body = (notes or f"Версія {version}") + (
-        f"\n\n**Завантажте `{ASSET}`**, решта файлів службові.\n\n"
-        f"`.exe` зібраний GitHub Actions з коду тегу `{tag}`. Перевірити:\n"
-        f"```\ngh attestation verify {ASSET} --repo {PUBLIC_REPO}\n```")
+        f"\n\n**`{SETUP}`** ставить програму (без прав адміністратора, з ярликом і видаленням).\n"
+        f"**`{ASSET}`** портативна версія без встановлення. Решта файлів службові.\n\n"
+        f"Обидва `.exe` зібрані GitHub Actions з коду тегу `{tag}`. Перевірити:\n"
+        f"```\ngh attestation verify {SETUP} --repo {PUBLIC_REPO}\n```")
     subprocess.check_call([GH, "release", "edit", tag, "--repo", PUBLIC_REPO, "--draft=false", "--latest",
                            "--title", f"Лярворіз {version}", "--notes", body])
 
@@ -110,8 +113,8 @@ def write_release(exe, version, notes, out, key_pem):
 
 def build(name="Лярворіз", dist="dist"):
     subprocess.check_call([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
-                           "--noconsole", "--name", name, "--distpath", dist,
-                           "--add-data", "templates;templates", "desktop.py"], cwd=ROOT)
+                           "--noconsole", "--name", name, "--distpath", dist, "--icon", "assets/icon.ico",
+                           "--add-data", "templates;templates", "--add-data", "assets;assets", "desktop.py"], cwd=ROOT)
     return os.path.join(ROOT, dist, name + ".exe")
 
 

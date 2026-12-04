@@ -29,6 +29,7 @@ DEFAULTS = {
     ],
     "min_id": 7_500_000_000,  # 0 — не вимагати «свіжого» акаунта
     "banned_avatars": True,
+    "mirror": False,  # дублювати бани в чат каналу, якщо його обрано
     "interval": 120,
     "max_per_hour": 100,
     "whitelist": [],  # @ніки або числові ID
@@ -72,7 +73,7 @@ def save_config(new):
         if any(rx.search(s) for s in HUMAN_SAMPLES):
             return f"Правило {rule} занадто широке: воно ловить звичайні ніки"
     cfg.update(rules=rules, enabled=bool(cfg["enabled"]), dry_run=bool(cfg["dry_run"]),
-               banned_avatars=bool(cfg["banned_avatars"]), min_id=max(int(cfg["min_id"] or 0), 0),
+               banned_avatars=bool(cfg["banned_avatars"]), mirror=bool(cfg["mirror"]), min_id=max(int(cfg["min_id"] or 0), 0),
                interval=max(int(cfg["interval"] or 120), 60),
                max_per_hour=min(max(int(cfg["max_per_hour"] or 1), 1), 300),
                whitelist=[str(w).strip().lstrip("@").lower() for w in cfg["whitelist"] if str(w).strip()])
@@ -135,13 +136,25 @@ def match(member, cfg, thumbs):
 
 
 class AutoBan:
-    def __init__(self, get_bridge, is_busy, on_banned=lambda uid: None):
-        self.get_bridge, self.is_busy, self.on_banned = get_bridge, is_busy, on_banned
+    def __init__(self, get_bridge, is_busy, on_banned=lambda uid: None, mirror_chat=lambda: None):
+        self.get_bridge, self.is_busy, self.on_banned, self.mirror_chat = get_bridge, is_busy, on_banned, mirror_chat
         self.status = {"last_check": 0, "checked": 0, "matched": 0, "error": None, "capped": False}
         self.found = collections.OrderedDict()  # uid -> запис для панелі
         self.ban_times = collections.deque()
         self.wake = threading.Event()
         self._lock = threading.Lock()
+
+    def _mirror(self, cfg, m):
+        """Те саме в чаті. Збій там не скасовує бан у каналі: лише показується в статусі."""
+        chat = self.mirror_chat() if cfg.get("mirror") else None
+        if not chat:
+            return
+        try:
+            self.get_bridge().ban(m["id"], m["access_hash"], chat_id=chat["id"])
+            store.log_action(m["id"], m["username"], "chat_ban", True, chat["title"])
+        except Exception as e:
+            store.log_action(m["id"], m["username"], "chat_ban", False, f"{chat['title']}: {type(e).__name__}: {e}")
+            self.status["error"] = f"чат «{chat['title']}»: {type(e).__name__}: {e}"
 
     def reset(self):
         """Інший канал: старі позначки, статус і лічильник банів не стосуються його."""
@@ -187,6 +200,7 @@ class AutoBan:
                 self.ban_times.append(time.time())
                 store.log_action(m["id"], m["username"], "ban", True, f"auto: {reason}")
                 remember_thumb(m)
+                self._mirror(cfg, m)
                 self._record(m, reason, True)
                 self.on_banned(m["id"])
                 time.sleep(config.BAN_DELAY)

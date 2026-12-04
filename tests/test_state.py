@@ -46,5 +46,19 @@ class StateTest(unittest.TestCase):
         self.assertEqual(self.fake.asked, 2)
 
 
+class IconTest(unittest.TestCase):
+    def test_favicons_are_served(self):
+        c = appmod.app.test_client()
+        svg = c.get("/favicon.svg")
+        self.assertEqual((svg.status_code, svg.mimetype), (200, "image/svg+xml"))
+        self.assertIn(b"<svg", svg.data)
+        ico = c.get("/favicon.ico")
+        self.assertEqual((ico.status_code, ico.data[:4]), (200, bytes([0, 0, 1, 0])))  # заголовок ICO
+
+    def test_pages_link_the_icon(self):
+        c = appmod.app.test_client()
+        self.assertIn(b'href="/favicon.svg"', c.get("/setup").data)
+
+
 if __name__ == "__main__":
     unittest.main()

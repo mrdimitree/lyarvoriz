@@ -21,6 +21,7 @@ class TelegramBridge:
         self._entity = None
         self.flood_until = 0.0  # коли закінчиться поточне очікування FloodWait (для панелі)
         self.list_total = 0  # скільки всього забанених, за даними Telegram
+        self._chats = {}
         self.partial = {}  # уже знайдені під час завантаження: панель показує їх одразу
         self.pace = FAST_PACE
 
@@ -75,6 +76,7 @@ class TelegramBridge:
 
     def reset_channel(self):
         self._entity = None
+        self._chats = {}
 
     def close(self):
         async def go():
@@ -229,11 +231,33 @@ class TelegramBridge:
                 types.InputPeerUser(uid, access_hash), file=bytes, download_big=big) or None
         return self._run(go())
 
-    def ban(self, uid, access_hash, kick=False):
-        """Бан назавжди; kick=True — бан і одразу розбан (користувач зможе повернутися).
-        Повертає, скільки секунд довелося чекати через FloodWait (0 — не чекали)."""
+    async def _target(self, chat_id):
+        """Канал, або чат, у який дублюємо бани (chat_id)."""
+        if chat_id is None:
+            return await self._channel()
+        if chat_id not in self._chats:
+            self._chats[chat_id] = await self.client.get_entity(chat_id)
+        return self._chats[chat_id]
+
+    def linked_chat(self):
+        """Зв'язаний чат обговорень каналу: {"id", "title"} або None."""
         async def go():
             ent = await self._channel()
+            full = await self.client(functions.channels.GetFullChannelRequest(ent))
+            linked = getattr(full.full_chat, "linked_chat_id", None)
+            chat = next((c for c in full.chats if c.id == linked), None)
+            return {"id": utils.get_peer_id(chat), "title": chat.title} if chat else None
+        return self._run(go())
+
+    def admin_chats(self):
+        return [c for c in self.admin_channels() if not c["broadcast"]]
+
+    def ban(self, uid, access_hash, kick=False, chat_id=None):
+        """Бан назавжди; kick=True — бан і одразу розбан (користувач зможе повернутися).
+        chat_id — забанити в чаті, а не в каналі.
+        Повертає, скільки секунд довелося чекати через FloodWait (0 — не чекали)."""
+        async def go():
+            ent = await self._target(chat_id)
             user = types.InputPeerUser(uid, access_hash)
             waited = 0
             for attempt in (1, 2, 3):
@@ -254,8 +278,8 @@ class TelegramBridge:
                     waited += wait
         return self._run(go())
 
-    def unban(self, uid, access_hash):
+    def unban(self, uid, access_hash, chat_id=None):
         async def go():
-            ent = await self._channel()
+            ent = await self._target(chat_id)
             await self.client.edit_permissions(ent, types.InputPeerUser(uid, access_hash), view_messages=True)
         return self._run(go())

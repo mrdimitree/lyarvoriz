@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Лярворіз</title>
+  <defs>
+    <clipPath id="circle"><circle cx="128" cy="128" r="90"/></clipPath>
+    <clipPath id="upper"><polygon points="-50,-50 306,-50 -50,306"/></clipPath>
+    <clipPath id="lower"><polygon points="306,-50 306,306 -50,306"/></clipPath>
+    <g id="avatar">
+      <circle cx="128" cy="128" r="90" fill="#ececec"/>
+      <g clip-path="url(#circle)" fill="#7a7a7a">
+        <circle cx="128" cy="108" r="26"/>
+        <path d="M 56 230 C 60 160 100 144 128 144 C 156 144 196 160 200 230 Z"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#181818"/>
+  <g clip-path="url(#upper)"><use href="#avatar" transform="translate(-4 -4)"/></g>
+  <g clip-path="url(#lower)"><use href="#avatar" transform="translate(4 4)"/></g>
+  <line x1="205" y1="51" x2="51" y2="205" stroke="#2563eb" stroke-width="10" stroke-linecap="round"/>
+</svg>

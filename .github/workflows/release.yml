@@ -29,10 +29,20 @@ jobs:
       - name: Збірка
         run: |
           python -c "import release, shutil; shutil.copy(release.build(), release.ASSET)"
+      - name: Інсталятор
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $v = python -c "import version; print(version.VERSION)"
+          & $iscc /Qp "/DAppVersion=$v" "/DSourceExe=..\Lyarvoriz.exe" installer\lyarvoriz.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc: $LASTEXITCODE" }
+          Copy-Item build\installer\Lyarvoriz-Setup.exe .
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: Lyarvoriz.exe
+          subject-path: |
+            Lyarvoriz.exe
+            Lyarvoriz-Setup.exe
       - name: Чернетка релізу
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" Lyarvoriz.exe --draft --verify-tag --title "Лярворіз $env:GITHUB_REF_NAME" --notes "Збирається"
+        run: gh release create "$env:GITHUB_REF_NAME" Lyarvoriz.exe Lyarvoriz-Setup.exe --draft --verify-tag --title "Лярворіз $env:GITHUB_REF_NAME" --notes "Збирається"
